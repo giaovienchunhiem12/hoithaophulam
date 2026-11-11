@@ -23,50 +23,60 @@ export const MatchEditModal: React.FC<MatchEditModalProps> = ({
   const [mvpPlayer, setMvpPlayer] = useState<string>(match.mvpPlayer || '');
   const [commentary, setCommentary] = useState<string>(match.commentary || '');
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
 
-    try {
-      const res = await fetch('/api/match/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: match.id,
-          scoreA,
-          scoreB,
-          setsDetail,
-          status,
-          date,
-          time,
-          venue,
-          mvpPlayer,
-          commentary
-        })
+    const updatedData: Partial<Match> = {
+      ...match,
+      scoreA: Number(scoreA) >= 0 ? Number(scoreA) : 0,
+      scoreB: Number(scoreB) >= 0 ? Number(scoreB) : 0,
+      setsDetail: setsDetail.trim(),
+      status,
+      date,
+      time,
+      venue: venue.trim(),
+      mvpPlayer: mvpPlayer.trim(),
+      commentary: commentary.trim()
+    };
+
+    // 1. Immediately call onSave to persist into React state and localStorage
+    onSave(updatedData);
+    setSavedSuccess(true);
+
+    // 2. Perform background synchronization to server without blocking user or throwing alerts
+    fetch('/api/match/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...match,
+        ...updatedData,
+        id: match.id,
+      })
+    })
+      .then((res) => {
+        if (!res.ok) {
+          // Fallback to sync endpoint
+          fetch('/api/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              matches: [{ ...match, ...updatedData, id: match.id }]
+            })
+          }).catch(() => {});
+        }
+      })
+      .catch((err) => {
+        console.warn('Match saved locally; server sync deferred:', err);
       });
 
-      const data = await res.json();
-      if (data.success) {
-        onSave({
-          scoreA,
-          scoreB,
-          setsDetail,
-          status,
-          date,
-          time,
-          venue,
-          mvpPlayer,
-          commentary
-        });
-        onClose();
-      }
-    } catch (err) {
-      console.error(err);
-      alert('Đã xảy ra lỗi khi lưu kết quả.');
-    } finally {
+    // 3. Close the modal smoothly after a brief feedback flash
+    setTimeout(() => {
       setIsSaving(false);
-    }
+      onClose();
+    }, 200);
   };
 
   return (
@@ -234,10 +244,14 @@ export const MatchEditModal: React.FC<MatchEditModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSaving}
-              className="py-2.5 px-6 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-blue-950 font-black text-xs rounded-xl shadow-md transition-all"
+              disabled={isSaving || savedSuccess}
+              className={`py-2.5 px-6 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                savedSuccess
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-blue-950'
+              }`}
             >
-              {isSaving ? 'Đang lưu...' : 'Lưu Biên Bản Trận Đấu'}
+              {savedSuccess ? '✓ Đã lưu thành công!' : isSaving ? 'Đang lưu...' : 'Lưu Biên Bản Trận Đấu'}
             </button>
           </div>
 

@@ -462,7 +462,7 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualClassName.trim()) {
-      alert('Vui lòng nhập tên Lớp / Đội thi đấu!');
+      setToastMsg('⚠️ Vui lòng nhập tên Lớp / Đội thi đấu!');
       return;
     }
 

@@ -1,11 +1,12 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Match, SportCategory, Registration } from '../types/sports';
 import { getTeamEmblem, isSystemPlaceholderTeam } from '../data/mockSportsData';
 import { SCHOOL_LOGO_DATA_URI } from '../assets/logoData';
 import { 
   Trophy, MapPin, Sparkles, MoveHorizontal, 
   ZoomIn, ZoomOut, RotateCcw, Edit3, Info,
-  Printer, Flame, Search, Layers, ShieldCheck
+  Printer, Flame, Search, Layers, ShieldCheck,
+  Maximize2, Minimize2, Smartphone, GitMerge, ChevronRight, ChevronLeft, SlidersHorizontal
 } from 'lucide-react';
 import { PrintBracketModal } from './PrintBracketModal';
 
@@ -75,7 +76,20 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
   const [selectedFormat, setSelectedFormat] = useState<DiagramFormatMode>('auto');
   const [customTeamCount, setCustomTeamCount] = useState<number>(16);
   const [viewMode, setViewMode] = useState<string>('combined');
-  const [zoomLevel, setZoomLevel] = useState<number>(90);
+  const [zoomLevel, setZoomLevel] = useState<number>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 55 : 90
+  );
+  const [mobileDisplayMode, setMobileDisplayMode] = useState<'fit_round' | 'full_tree'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'fit_round' : 'full_tree'
+  );
+  const [activeMobileRound, setActiveMobileRound] = useState<number>(1);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [showMobileConfig, setShowMobileConfig] = useState<boolean>(false);
+  const [containerWidth, setContainerWidth] = useState<number>(
+    typeof window !== 'undefined' ? Math.max(320, window.innerWidth - 32) : 1000
+  );
+  const viewportRef = useRef<HTMLDivElement>(null);
+
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [selectedMatchPreview, setSelectedMatchPreview] = useState<Match | null>(null);
   const [highlightQuery, setHighlightQuery] = useState<string>('');
@@ -550,6 +564,37 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
     };
   }, [targetTeamCount, extractedTeams, viewMode, scopedMatches, currentSport]);
 
+  // Measure viewport container width for accurate Fit-to-Screen zoom calculation
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      if (el.clientWidth > 0) {
+        setContainerWidth(el.clientWidth);
+      }
+    };
+    updateWidth();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateWidth) : null;
+    if (ro) ro.observe(el);
+    window.addEventListener('resize', updateWidth);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', updateWidth);
+    };
+  }, [isFullscreen, mobileDisplayMode]);
+
+  // Clamp activeMobileRound when totalRounds changes
+  useEffect(() => {
+    if (activeMobileRound > bracketTree.totalRounds) {
+      setActiveMobileRound(1);
+    }
+  }, [bracketTree.totalRounds, activeMobileRound]);
+
+  const fitScreenZoom = useMemo(() => {
+    const rawFit = Math.floor(((containerWidth - 16) / bracketTree.canvasWidth) * 100);
+    return Math.max(20, Math.min(100, rawFit));
+  }, [containerWidth, bracketTree.canvasWidth]);
+
   const displayTournamentTitle = useMemo(() => {
     const raw = (tournamentName || `Giải ${currentSport.name} THPT Phú Lâm 2026`).trim();
     return raw
@@ -559,111 +604,196 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
       .toUpperCase();
   }, [tournamentName, currentSport.name]);
 
+  const unscaledSheetHeight = bracketTree.canvasHeight + 175;
+  const scaledWrapperWidth = Math.ceil(bracketTree.canvasWidth * (zoomLevel / 100));
+  const scaledWrapperHeight = Math.ceil(unscaledSheetHeight * (zoomLevel / 100));
+
   return (
-    <div className="space-y-6 text-slate-900 select-none">
-      
+    <div
+      ref={viewportRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[70] bg-slate-950/95 backdrop-blur-md p-2 sm:p-4 overflow-y-auto space-y-3 text-slate-900 select-none'
+          : 'space-y-3 sm:space-y-5 text-slate-900 select-none'
+      }
+    >
       {/* ========================================================================= */}
-      {/* 1. TOP CONTROL & ACTION TOOLBAR                                           */}
+      {/* 1. TOP CONTROL & ACTION TOOLBAR (COMPACT ON MOBILE, FULL ON DESKTOP)      */}
       {/* ========================================================================= */}
-      <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 text-white rounded-3xl p-5 sm:p-6 shadow-2xl border-4 border-amber-400/90 flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-full overflow-hidden border border-amber-400 shadow-xs shrink-0 bg-white">
-              <img
-                src={SCHOOL_LOGO_DATA_URI}
-                alt="Logo Trường THPT Phú Lâm"
-                className="w-full h-full object-contain"
-              />
+      <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 text-white rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-xl border-2 sm:border-4 border-amber-400/90 space-y-2.5 sm:space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full overflow-hidden border border-amber-400 shadow-xs shrink-0 bg-white">
+                  <img
+                    src={SCHOOL_LOGO_DATA_URI}
+                    alt="Logo Trường THPT Phú Lâm"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-amber-300 truncate">
+                  TRƯỜNG THPT PHÚ LÂM
+                </span>
+              </div>
+              <h2 className="text-sm sm:text-xl md:text-2xl font-black text-white font-sans tracking-tight uppercase leading-tight">
+                {displayTournamentTitle}
+              </h2>
             </div>
-            <span className="text-xs font-black uppercase tracking-wider text-amber-300">
-              TRƯỜNG THPT PHÚ LÂM
-            </span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white font-sans tracking-tight uppercase">
-            {displayTournamentTitle}
-          </h2>
-        </div>
 
-        {/* Action Buttons & Zoom */}
-        <div className="flex flex-wrap items-center gap-3">
-          
-          {/* Quick Team Search / Filter */}
-          <div className="relative">
-            <input
-              type="text"
-              placeholder="Tìm lớp / VĐV (vd: 10A1)..."
-              value={highlightQuery}
-              onChange={(e) => setHighlightQuery(e.target.value)}
-              className="bg-blue-950/90 border-2 border-blue-800 focus:border-amber-400 text-white placeholder-blue-300 text-xs rounded-xl px-3 py-2 pl-8 w-44 sm:w-52 outline-none font-bold shadow-inner"
-            />
-            <Search className="w-3.5 h-3.5 text-blue-300 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            {highlightQuery && (
+            {/* Mobile Quick Fullscreen & Settings Toggle */}
+            <div className="flex md:hidden items-center gap-1.5 shrink-0">
               <button
-                onClick={() => setHighlightQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-blue-300 hover:text-white text-xs font-bold"
+                type="button"
+                onClick={() => setShowMobileConfig((v) => !v)}
+                className={`p-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                  showMobileConfig
+                    ? 'bg-amber-400 text-blue-950 border-amber-300'
+                    : 'bg-blue-900/90 text-blue-100 border-blue-700'
+                }`}
+                title="Tùy chỉnh số đội & phạm vi"
               >
-                ✕
+                <SlidersHorizontal className="w-4 h-4" />
               </button>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen((v) => !v)}
+                className="p-2 rounded-xl bg-blue-900/90 hover:bg-blue-800 text-amber-300 border border-blue-700 transition-colors cursor-pointer"
+                title={isFullscreen ? 'Thu nhỏ' : 'Mở rộng toàn màn hình'}
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Display Mode Switcher + Search + Zoom + Print */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            {/* Segmented Mode Switcher: Mobile Fit-By-Round vs Full Tree */}
+            <div className="bg-blue-950/95 p-1 rounded-xl border-2 border-blue-800 flex items-center gap-1 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setMobileDisplayMode('fit_round')}
+                className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  mobileDisplayMode === 'fit_round'
+                    ? 'bg-amber-400 text-blue-950 shadow-sm'
+                    : 'text-blue-200 hover:text-white'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span>Gọn Vừa Màn Hình (Theo Vòng)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileDisplayMode('full_tree')}
+                className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  mobileDisplayMode === 'full_tree'
+                    ? 'bg-amber-400 text-blue-950 shadow-sm'
+                    : 'text-blue-200 hover:text-white'
+                }`}
+              >
+                <GitMerge className="w-3.5 h-3.5 shrink-0" />
+                <span>Toàn Cây Sơ Đồ ({bracketTree.totalRounds} Vòng)</span>
+              </button>
+            </div>
+
+            {/* Quick Team Search / Filter */}
+            <div className="relative flex-1 sm:flex-initial min-w-[140px]">
+              <input
+                type="text"
+                placeholder="Tìm lớp / VĐV..."
+                value={highlightQuery}
+                onChange={(e) => setHighlightQuery(e.target.value)}
+                className="bg-blue-950/90 border-2 border-blue-800 focus:border-amber-400 text-white placeholder-blue-300 text-xs rounded-xl px-3 py-1.5 pl-8 w-full sm:w-44 outline-none font-bold shadow-inner"
+              />
+              <Search className="w-3.5 h-3.5 text-blue-300 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              {highlightQuery && (
+                <button
+                  onClick={() => setHighlightQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-blue-300 hover:text-white text-xs font-bold"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Zoom Controller (Shown when in Full Tree mode) */}
+            {mobileDisplayMode === 'full_tree' && (
+              <div className="flex items-center gap-1 bg-blue-950/90 px-2 py-1 rounded-xl border-2 border-blue-800 text-xs text-blue-100 shadow-inner">
+                <button
+                  onClick={() => setZoomLevel((prev) => Math.max(20, prev - 10))}
+                  title="Thu nhỏ sơ đồ"
+                  className="p-1 hover:bg-blue-800 rounded transition-colors cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="font-mono px-1 font-bold text-amber-300 text-[11px]">{zoomLevel}%</span>
+                <button
+                  onClick={() => setZoomLevel((prev) => Math.min(140, prev + 10))}
+                  title="Phóng to sơ đồ"
+                  className="p-1 hover:bg-blue-800 rounded transition-colors cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setZoomLevel(fitScreenZoom)}
+                  title={`Thu gọn toàn bộ sơ đồ vừa ngang màn hình (${fitScreenZoom}%)`}
+                  className="px-1.5 py-0.5 text-[10px] font-black bg-amber-400 hover:bg-amber-300 text-blue-950 rounded cursor-pointer ml-0.5 whitespace-nowrap"
+                >
+                  Vừa Khung ({fitScreenZoom}%)
+                </button>
+                <button
+                  onClick={() => setZoomLevel(55)}
+                  title="Cỡ chữ đọc rõ trên điện thoại (55%)"
+                  className="px-1.5 py-0.5 text-[10px] font-bold bg-blue-800 hover:bg-blue-700 text-amber-300 rounded cursor-pointer whitespace-nowrap"
+                >
+                  Rõ (55%)
+                </button>
+                <button
+                  onClick={() => setZoomLevel(90)}
+                  title="Đặt lại 90%"
+                  className="p-1 text-blue-200 hover:text-white rounded transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
-          </div>
 
-          {/* Zoom Controller */}
-          <div className="flex items-center gap-1 bg-blue-950/90 px-2 py-1.5 rounded-xl border-2 border-blue-800 text-xs text-blue-100 shadow-inner">
+            {/* Desktop Fullscreen Button */}
             <button
-              onClick={() => setZoomLevel((prev) => Math.max(50, prev - 10))}
-              title="Thu nhỏ sơ đồ"
-              className="p-1 hover:bg-blue-800 rounded transition-colors cursor-pointer"
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-950/90 hover:bg-blue-800 text-amber-300 border-2 border-blue-800 text-xs font-bold transition-colors cursor-pointer"
+              title={isFullscreen ? 'Thu nhỏ' : 'Mở rộng toàn màn hình'}
             >
-              <ZoomOut className="w-3.5 h-3.5" />
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{isFullscreen ? 'Thu Nhỏ' : 'Toàn Màn Hình'}</span>
             </button>
-            <span className="font-mono px-1 font-bold text-amber-300">{zoomLevel}%</span>
+
+            {/* Print Bracket Button */}
             <button
-              onClick={() => setZoomLevel((prev) => Math.min(140, prev + 10))}
-              title="Phóng to sơ đồ"
-              className="p-1 hover:bg-blue-800 rounded transition-colors cursor-pointer"
+              onClick={() => setIsPrintModalOpen(true)}
+              className="px-3 py-1.5 sm:px-4 sm:py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-blue-950 font-black text-xs rounded-xl shadow-lg border border-amber-300 transition-all flex items-center gap-1.5 cursor-pointer"
+              title="In sơ đồ nhánh thi đấu dạng biểu đồ chuẩn A4/A3 hoặc xuất file ảnh PNG"
             >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => setZoomLevel(90)}
-              title="Vừa màn hình (90%)"
-              className="px-1.5 py-0.5 text-[10px] font-bold bg-blue-800 hover:bg-blue-700 text-amber-300 rounded cursor-pointer ml-0.5"
-            >
-              Vừa
-            </button>
-            <button
-              onClick={() => setZoomLevel(100)}
-              title="Đặt lại 100%"
-              className="p-1 text-blue-200 hover:text-white rounded transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-950 shrink-0" />
+              <span>In Sơ Đồ</span>
             </button>
           </div>
-
-          {/* Print Bracket Button */}
-          <button
-            onClick={() => setIsPrintModalOpen(true)}
-            className="px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-blue-950 font-black text-xs rounded-xl shadow-lg border border-amber-300 transition-all flex items-center gap-2 cursor-pointer hover:scale-105 active:scale-95"
-            title="In sơ đồ nhánh thi đấu dạng biểu đồ chuẩn A4/A3 hoặc xuất file ảnh PNG"
-          >
-            <Printer className="w-4 h-4 text-blue-950" />
-            <span>In Sơ Đồ Thi Đấu</span>
-          </button>
         </div>
       </div>
 
-      {/* Format Selector Bar & Custom Team Count (4 to 50+ Teams) */}
-      <div className="bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+      {/* Format Selector Bar & Custom Team Count (Collapsible on Mobile to save vertical space) */}
+      <div className={`${showMobileConfig ? 'flex' : 'hidden sm:flex'} bg-white p-2.5 sm:p-3.5 rounded-2xl border-2 border-slate-200 shadow-xs flex-wrap items-center justify-between gap-2.5 text-xs`}>
         {availableGroups.length > 1 && (
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-black text-slate-800 flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-blue-900" />
-              <span>Phạm vi hiển thị:</span>
+              <span>Phạm vi:</span>
             </span>
             <div className="bg-slate-100 p-1 rounded-xl flex items-center gap-1 border border-slate-300 flex-wrap">
               <button
                 onClick={() => setViewMode('combined')}
-                className={`px-3 py-1.5 rounded-lg font-black transition-all ${
+                className={`px-2.5 py-1 rounded-lg font-black transition-all ${
                   viewMode === 'combined' ? 'bg-blue-950 text-white shadow-xs' : 'text-slate-700 hover:bg-white'
                 }`}
               >
@@ -673,7 +803,7 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
                 <button
                   key={gName}
                   onClick={() => setViewMode(gName)}
-                  className={`px-3 py-1.5 rounded-lg font-black transition-all ${
+                  className={`px-2.5 py-1 rounded-lg font-black transition-all ${
                     viewMode === gName ? 'bg-blue-950 text-white shadow-xs' : 'text-slate-700 hover:bg-white'
                   }`}
                 >
@@ -687,31 +817,30 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
         <div className="flex items-center gap-2 flex-wrap">
           <span className="font-black text-slate-800 flex items-center gap-1.5">
             <Layers className="w-4 h-4 text-blue-900" />
-            <span>Sơ đồ giải đấu (1 Nhánh Trái ➔ Phải):</span>
+            <span>Quy mô sơ đồ:</span>
           </span>
           <div className="bg-slate-100 p-1 rounded-xl flex items-center gap-1 border border-slate-300 flex-wrap">
             <button
               onClick={() => setSelectedFormat('auto')}
-              className={`px-3 py-1.5 rounded-lg font-black transition-all cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg font-black transition-all cursor-pointer ${
                 selectedFormat === 'auto'
                   ? 'bg-blue-950 text-amber-300 shadow-xs'
                   : 'text-slate-700 hover:bg-white'
               }`}
             >
-              ⚡ Theo giải vừa tạo ({extractedTeams.length >= 2 ? `${extractedTeams.length} đội` : `${targetTeamCount} đội`})
+              ⚡ Theo giải ({extractedTeams.length >= 2 ? `${extractedTeams.length} đội` : `${targetTeamCount} đội`})
             </button>
           </div>
 
-          {/* Custom Team Count Selector (4 to 64 Teams) */}
           <div className="flex items-center gap-1.5 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-xl">
-            <span className="font-bold text-blue-950 text-[11px]">Tự chọn số đội (4–64):</span>
+            <span className="font-bold text-blue-950 text-[11px]">Số đội (4–64):</span>
             <select
               value={selectedFormat === 'custom' ? customTeamCount : targetTeamCount}
               onChange={(e) => {
                 setCustomTeamCount(Number(e.target.value));
                 setSelectedFormat('custom');
               }}
-              className="bg-white border border-blue-300 text-blue-950 font-black text-xs px-2 py-1 rounded-lg outline-none cursor-pointer"
+              className="bg-white border border-blue-300 text-blue-950 font-black text-xs px-2 py-0.5 rounded-lg outline-none cursor-pointer"
             >
               {Array.from({ length: 61 }, (_, idx) => idx + 4).map((num) => (
                 <option key={num} value={num}>
@@ -723,123 +852,496 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
         </div>
       </div>
 
-      {/* Status Banner */}
-      {!isTournamentCreated ? (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 rounded-2xl bg-amber-50 border-2 border-amber-300 text-xs shadow-sm">
-          <div className="flex items-center gap-3 font-medium text-amber-950">
-            <span className="flex items-center gap-1.5 font-bold text-amber-900 bg-amber-200 px-2.5 py-1 rounded-lg shrink-0">
-              <Info className="w-4 h-4 text-amber-900" />
-              <span>Sơ đồ mẫu 1 nhánh ({targetTeamCount} đội):</span>
-            </span>
-            <span>
-              Các vị trí chưa có đội hiển thị <strong>--- (Trống) ---</strong> và nối vector trực tiếp từ Vòng loại đến Chung kết theo đúng mẫu chuẩn.
-            </span>
-          </div>
-          {onSwitchToDraw && (
-            <button
-              onClick={onSwitchToDraw}
-              className="px-4 py-2 bg-gradient-to-r from-blue-900 to-indigo-900 hover:from-blue-800 hover:to-indigo-800 text-white font-bold text-xs rounded-xl shadow transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>Bốc Thăm & Tạo Giải Đấu</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 rounded-2xl bg-blue-50 border-2 border-blue-200 text-xs shadow-sm">
-          <div className="flex items-center gap-3 font-medium text-slate-700">
-            <span className="flex items-center gap-1.5 font-bold text-blue-950">
-              <ShieldCheck className="w-4 h-4 text-blue-800" />
-              <span>Sơ đồ 1 nhánh từ trái sang phải ({targetTeamCount} đội):</span>
-            </span>
-            <span>
-              Hiển thị đầy đủ {targetTeamCount} đội từ cột bên trái, kết nối vector qua {bracketTree.totalRounds} vòng đấu thẳng tới Chung Kết & Cúp Vô Địch ở bên phải.
-            </span>
-          </div>
-          <div className="flex items-center gap-1 text-blue-900 text-[11px] font-bold">
-            <MoveHorizontal className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
-            <span>Cuộn ngang/dọc hoặc phóng to/thu nhỏ để xem toàn cảnh</span>
+      {/* ========================================================================= */}
+      {/* 2A. MOBILE-OPTIMIZED ROUND-BY-ROUND BRACKET (100% FITTED IN SCREEN WIDTH) */}
+      {/* ========================================================================= */}
+      {mobileDisplayMode === 'fit_round' && (
+        <div className="bg-gradient-to-b from-sky-200 via-sky-100 to-slate-100 rounded-2xl sm:rounded-3xl border-2 sm:border-4 border-blue-900/30 shadow-xl p-1.5 sm:p-4">
+          <div className="bg-white rounded-xl sm:rounded-2xl border-2 border-blue-300 shadow-lg p-2.5 sm:p-5 space-y-3.5">
+            {/* School Header + Tournament Title */}
+            <div className="text-center pb-2.5 border-b-2 border-blue-100 space-y-1">
+              <div className="flex items-center justify-center gap-2">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full overflow-hidden border-2 border-amber-400 shadow-xs shrink-0 bg-white">
+                  <img
+                    src={SCHOOL_LOGO_DATA_URI}
+                    alt="Logo Trường THPT Phú Lâm"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-blue-900">
+                  TRƯỜNG THPT PHÚ LÂM
+                </span>
+              </div>
+              <h1 className="text-base sm:text-2xl font-black font-sans tracking-tight text-blue-950 uppercase leading-snug">
+                {displayTournamentTitle}
+              </h1>
+            </div>
+
+            {/* Interactive Round Selector Pills (Fits neatly & scrolls horizontally if needed) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-1 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setActiveMobileRound((r) => Math.max(0, r - 1))}
+                  disabled={activeMobileRound === 0}
+                  className="p-1.5 rounded-lg bg-white border border-slate-300 text-blue-950 disabled:opacity-35 cursor-pointer shrink-0"
+                  title="Vòng trước"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 px-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveMobileRound(0)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black uppercase whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                      activeMobileRound === 0
+                        ? 'bg-blue-950 text-amber-300 shadow-sm'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-blue-50'
+                    }`}
+                  >
+                    📋 Đội ({targetTeamCount})
+                  </button>
+                  {bracketTree.roundHeaders.map((hdr, idx) => {
+                    const rNum = idx + 1;
+                    const isFinal = rNum === bracketTree.totalRounds;
+                    const shortHdr = hdr
+                      .replace(' (VÒNG LOẠI)', '')
+                      .replace(' (SƠ LOẠI)', '')
+                      .replace(' & CÚP VÔ ĐỊCH', '');
+                    return (
+                      <button
+                        key={`mob-rnd-tab-${rNum}`}
+                        type="button"
+                        onClick={() => setActiveMobileRound(rNum)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black uppercase whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                          activeMobileRound === rNum
+                            ? isFinal
+                              ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-blue-950 shadow-sm border border-amber-300'
+                              : 'bg-blue-900 text-white shadow-sm'
+                            : 'bg-white text-slate-700 border border-slate-200 hover:bg-blue-50'
+                        }`}
+                      >
+                        {shortHdr} ({bracketTree.rounds[idx]?.length || 0})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveMobileRound((r) => Math.min(bracketTree.totalRounds, r + 1))}
+                  disabled={activeMobileRound === bracketTree.totalRounds}
+                  className="p-1.5 rounded-lg bg-white border border-slate-300 text-blue-950 disabled:opacity-35 cursor-pointer shrink-0"
+                  title="Vòng tiếp theo"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Active Round Content - 100% Fitted inside Phone Screen Width */}
+            {activeMobileRound === 0 ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-black uppercase text-blue-950">
+                    Danh Sách {targetTeamCount} Đội Tham Gia (Xếp Theo Cặp Sơ Đồ)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMobileRound(1)}
+                    className="text-[11px] font-black text-blue-800 hover:underline flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>Xem Vòng 1</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {bracketTree.slots.map((slot) => {
+                    const isHl = isSlotHighlighted(slot.teamName);
+                    const hasTeam = Boolean(slot.teamName);
+                    return (
+                      <div
+                        key={`mob-slot-${slot.index}`}
+                        className={`flex items-center rounded-xl border-2 px-3 py-2 gap-2.5 ${
+                          isHl
+                            ? 'bg-amber-100 border-amber-500 ring-2 ring-amber-400'
+                            : hasTeam
+                            ? 'bg-white border-blue-400 shadow-2xs'
+                            : 'bg-slate-50 border-dashed border-slate-300 text-slate-400'
+                        }`}
+                      >
+                        <span className="w-6 h-6 rounded-full bg-blue-950 text-white text-xs font-black flex items-center justify-center shrink-0 font-mono">
+                          {slot.label}
+                        </span>
+                        {hasTeam ? (
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1 text-xs sm:text-sm">
+                            {slot.emblem && <span className="shrink-0">{slot.emblem}</span>}
+                            <span className="font-bold text-blue-950 truncate">{slot.teamName}</span>
+                          </div>
+                        ) : (
+                          <span className="text-xs font-mono text-slate-400">--- (Trống) ---</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              (() => {
+                const rIdx = activeMobileRound - 1;
+                const roundNodes = bracketTree.rounds[rIdx] || [];
+                const isFinalRound = activeMobileRound === bracketTree.totalRounds;
+                const isSemiRound = activeMobileRound === bracketTree.totalRounds - 1;
+                const roundTitle = bracketTree.roundHeaders[rIdx] || `Vòng ${activeMobileRound}`;
+
+                return (
+                  <div className="space-y-3">
+                    {/* Round Banner Header */}
+                    <div
+                      className={`px-3.5 py-2 rounded-xl font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-between shadow-xs ${
+                        isFinalRound
+                          ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-blue-950 border-2 border-amber-300'
+                          : isSemiRound
+                          ? 'bg-indigo-900 text-white'
+                          : 'bg-blue-900 text-white'
+                      }`}
+                    >
+                      <span>{roundTitle}</span>
+                      <span className="text-[11px] font-mono opacity-90">
+                        {roundNodes.length} {roundNodes.length === 1 ? 'trận' : 'cặp đấu'}
+                      </span>
+                    </div>
+
+                    {/* Render Each Match Pair as a 100%-Width Fitted Visual Bracket Fork */}
+                    <div className="space-y-3">
+                      {roundNodes.map((node) => {
+                        const topIdx = node.matchIndex * 2;
+                        const botIdx = node.matchIndex * 2 + 1;
+                        const leftBadgeA =
+                          activeMobileRound === 1
+                            ? bracketTree.slots[topIdx]?.label || `${topIdx + 1}`
+                            : `Nhánh ${topIdx + 1}`;
+                        const leftBadgeB =
+                          activeMobileRound === 1
+                            ? bracketTree.slots[botIdx]?.label || `${botIdx + 1}`
+                            : `Nhánh ${botIdx + 1}`;
+
+                        const isFinished =
+                          !node.isBye &&
+                          node.status === 'Finished' &&
+                          node.scoreA !== undefined &&
+                          node.scoreB !== undefined;
+                        const isLive = !node.isBye && node.status === 'Live';
+                        const hlA = isSlotHighlighted(node.teamA);
+                        const hlB = isSlotHighlighted(node.teamB);
+
+                        if (node.isBye) {
+                          return (
+                            <div
+                              key={`mob-r${activeMobileRound}-m${node.matchIndex}`}
+                              className="flex items-center w-full bg-emerald-50/70 rounded-2xl border-2 border-emerald-300 p-2.5 gap-2"
+                            >
+                              <div className="w-[48%] bg-white rounded-xl border-2 border-blue-400 px-2.5 py-2 flex items-center gap-2 min-w-0 shadow-2xs">
+                                <span className="w-6 h-6 rounded-full bg-blue-950 text-white text-[10px] font-black flex items-center justify-center shrink-0 font-mono">
+                                  {leftBadgeA}
+                                </span>
+                                <span className="font-bold text-blue-950 text-xs truncate">
+                                  {node.teamA}
+                                </span>
+                              </div>
+                              <div className="w-[10%] flex items-center justify-center">
+                                <svg viewBox="0 0 40 24" className="w-full h-6 overflow-visible">
+                                  <path
+                                    d="M 0 12 H 34"
+                                    fill="none"
+                                    stroke="#059669"
+                                    strokeWidth="2.5"
+                                    strokeDasharray="4 2"
+                                  />
+                                  <path d="M 32 7 L 40 12 L 32 17 z" fill="#059669" />
+                                </svg>
+                              </div>
+                              <div className="w-[42%] rounded-xl border-2 border-emerald-500 bg-emerald-50 px-2.5 py-2 flex flex-col justify-between min-w-0">
+                                <div className="border-b border-emerald-900/20 pb-1">
+                                  <span className="text-[11px] font-black text-emerald-900 block truncate">
+                                    {node.title}
+                                  </span>
+                                </div>
+                                <div className="h-5" />
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={`mob-r${activeMobileRound}-m${node.matchIndex}`}
+                            className="flex items-center w-full bg-slate-50/90 rounded-2xl border border-slate-200 p-2 sm:p-3"
+                          >
+                            {/* Left Side (47%): Two Paired Input Slots/Teams */}
+                            <div className="w-[47%] flex flex-col gap-2 min-w-0">
+                              <div
+                                className={`rounded-xl border-2 px-2 py-2 flex items-center gap-1.5 min-w-0 shadow-2xs ${
+                                  hlA
+                                    ? 'bg-amber-100 border-amber-500'
+                                    : 'bg-white border-blue-400'
+                                }`}
+                              >
+                                <span className="px-1.5 py-0.5 rounded-md bg-blue-950 text-white text-[10px] font-black shrink-0 font-mono">
+                                  {leftBadgeA}
+                                </span>
+                                <span
+                                  className="font-bold text-blue-950 text-xs leading-tight break-words line-clamp-2"
+                                  title={node.teamA}
+                                >
+                                  {node.teamA}
+                                </span>
+                              </div>
+
+                              <div
+                                className={`rounded-xl border-2 px-2 py-2 flex items-center gap-1.5 min-w-0 shadow-2xs ${
+                                  hlB
+                                    ? 'bg-amber-100 border-amber-500'
+                                    : 'bg-white border-blue-400'
+                                }`}
+                              >
+                                <span className="px-1.5 py-0.5 rounded-md bg-blue-950 text-white text-[10px] font-black shrink-0 font-mono">
+                                  {leftBadgeB}
+                                </span>
+                                <span
+                                  className="font-bold text-blue-950 text-xs leading-tight break-words line-clamp-2"
+                                  title={node.teamB}
+                                >
+                                  {node.teamB}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Middle (9%): Orthogonal Vector Bracket Connector Fork */}
+                            <div className="w-[9%] h-24 flex items-center justify-center shrink-0">
+                              <svg
+                                viewBox="0 0 36 96"
+                                className="w-full h-full overflow-visible"
+                                preserveAspectRatio="none"
+                              >
+                                <path
+                                  d="M 0 22 H 18 V 74 H 0 M 18 48 H 31"
+                                  fill="none"
+                                  stroke={isFinalRound ? '#b45309' : '#2563eb'}
+                                  strokeWidth="2.8"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                                <path
+                                  d="M 28 43 L 36 48 L 28 53 z"
+                                  fill={isFinalRound ? '#b45309' : '#2563eb'}
+                                />
+                              </svg>
+                            </div>
+
+                            {/* Right Side (44%): Official Match Box (Round title on top, blank bottom for result) */}
+                            <div
+                              onClick={() => node.matchRef && handleMatchClick(node.matchRef)}
+                              className={`w-[44%] rounded-2xl border-2 px-2.5 py-2.5 flex flex-col justify-between transition-all cursor-pointer min-w-0 shadow-md ${
+                                isFinalRound
+                                  ? 'bg-gradient-to-b from-red-600 via-red-700 to-red-800 text-white border-amber-300'
+                                  : isSemiRound
+                                  ? 'bg-indigo-50/90 border-indigo-600 text-indigo-950'
+                                  : 'bg-white border-blue-500 text-blue-950'
+                              }`}
+                            >
+                              <div
+                                className={`flex items-center justify-between border-b pb-1 gap-1 ${
+                                  isFinalRound ? 'border-red-400/60' : 'border-blue-950/20'
+                                }`}
+                              >
+                                <span
+                                  className={`text-[11px] sm:text-xs font-black tracking-tight truncate ${
+                                    isFinalRound ? 'text-amber-200 uppercase' : ''
+                                  }`}
+                                >
+                                  {isFinalRound ? `🏆 ${node.title}` : node.title}
+                                </span>
+                                {isFinished ? (
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.2 rounded font-mono font-black shrink-0 ${
+                                      isFinalRound
+                                        ? 'bg-amber-300 text-blue-950'
+                                        : 'bg-emerald-100 text-emerald-800'
+                                    }`}
+                                  >
+                                    {node.scoreA}:{node.scoreB}
+                                  </span>
+                                ) : isLive ? (
+                                  <span className="text-[9px] bg-red-100 text-red-600 px-1.5 py-0.2 rounded font-black animate-pulse shrink-0">
+                                    LIVE
+                                  </span>
+                                ) : null}
+                              </div>
+                              {/* Blank bottom space for recording match result */}
+                              <div className="h-6" />
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Show 3rd Place Match on Final Round */}
+                      {isFinalRound && bracketTree.totalRounds >= 2 && (
+                        <div
+                          onClick={() => handleMatchClick(bracketTree.bronzeMatch)}
+                          className="bg-amber-50/70 rounded-2xl border-2 border-amber-400 p-3 flex items-center justify-between gap-3 cursor-pointer"
+                        >
+                          <div className="text-xs font-bold text-amber-950">
+                            <span className="font-black uppercase block text-amber-900">
+                              🥉 Trận Tranh Hạng Ba
+                            </span>
+                            <span className="text-[11px] text-slate-600">
+                              {bracketTree.bronzeMatch.teamA} vs {bracketTree.bronzeMatch.teamB}
+                            </span>
+                          </div>
+                          <div className="w-36 bg-white rounded-xl border-2 border-amber-500 px-2.5 py-2">
+                            <div className="border-b border-slate-200 pb-1 flex items-center justify-between">
+                              <span className="font-black text-[10px] uppercase text-amber-800">
+                                TRANH HẠNG BA 🥉
+                              </span>
+                            </div>
+                            <div className="h-5" />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bottom Round Navigation Footer */}
+                    <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setActiveMobileRound((r) => Math.max(0, r - 1))}
+                        disabled={activeMobileRound === 0}
+                        className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>Vòng Trước</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileDisplayMode('full_tree');
+                          setZoomLevel(fitScreenZoom);
+                        }}
+                        className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <GitMerge className="w-3.5 h-3.5" />
+                        <span>Xem Toàn Cây ({fitScreenZoom}%)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveMobileRound((r) => Math.min(bracketTree.totalRounds, r + 1))
+                        }
+                        disabled={activeMobileRound === bracketTree.totalRounds}
+                        className="px-3 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Vòng Tiếp</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            )}
           </div>
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* 2. MAIN SINGLE-BRANCH LEFT-TO-RIGHT TOURNAMENT DIAGRAM CANVAS             */}
+      {/* 2B. MAIN SINGLE-BRANCH LEFT-TO-RIGHT TOURNAMENT DIAGRAM CANVAS            */}
       {/* ========================================================================= */}
-      <div className="bg-gradient-to-b from-sky-200 via-sky-100 to-slate-100 rounded-3xl border-4 border-blue-900/30 shadow-2xl overflow-hidden p-3 sm:p-6 relative">
-        <div className="overflow-x-auto horizontal-scroll-container pb-4">
-          <div
-            style={{
-              transform: `scale(${zoomLevel / 100})`,
-              transformOrigin: 'top left',
-              width: `${bracketTree.canvasWidth}px`,
-              minHeight: `${bracketTree.canvasHeight + 170}px`
-            }}
-            className="transition-transform duration-150 bg-white rounded-3xl border-2 border-blue-300 shadow-2xl p-6 relative"
-          >
-            {/* Header Banner */}
-            <div className="relative mb-6 pb-4 border-b-2 border-blue-200">
-              <div className="text-center space-y-1.5">
-                <div className="flex items-center justify-center gap-2.5">
-                  <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-amber-400 shadow-sm shrink-0 bg-white">
-                    <img
-                      src={SCHOOL_LOGO_DATA_URI}
-                      alt="Logo Trường THPT Phú Lâm"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <span className="text-sm sm:text-base font-black uppercase tracking-wider text-blue-900">
-                    TRƯỜNG THPT PHÚ LÂM
-                  </span>
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-black font-sans tracking-tight text-blue-950 uppercase">
-                  {displayTournamentTitle}
-                </h1>
-              </div>
-
-              {/* Column Header Pills (Aligned Left-to-Right directly above each column) */}
-              <div className="mt-5 relative h-9 text-xs font-black">
-                {/* Col 0: Team Slots Header */}
-                <div
-                  style={{ position: 'absolute', left: '30px', width: '210px' }}
-                  className="text-center"
-                >
-                  <span className="px-4 py-1.5 rounded-full bg-blue-950 text-white shadow border border-blue-800 uppercase tracking-wide block truncate">
-                    DANH SÁCH ĐỘI ({targetTeamCount} ĐỘI)
-                  </span>
-                </div>
-
-                {/* Col 1..R: Round Headers from Left to Right */}
-                {bracketTree.roundHeaders.map((hTitle, idx) => {
-                  const isFinalCol = idx === bracketTree.totalRounds - 1;
-                  const colLeft = 310 + idx * 275;
-                  const colWidth = isFinalCol ? 250 : 205;
-                  return (
-                    <div
-                      key={`col-hdr-${idx}`}
-                      style={{ position: 'absolute', left: `${colLeft}px`, width: `${colWidth}px` }}
-                      className="text-center"
-                    >
-                      <span
-                        className={`px-3.5 py-1.5 rounded-full shadow uppercase tracking-wide block truncate ${
-                          isFinalCol
-                            ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-blue-950 font-black border-2 border-amber-300'
-                            : idx === bracketTree.totalRounds - 2
-                            ? 'bg-indigo-900 text-white border border-indigo-700'
-                            : 'bg-blue-800 text-white border border-blue-600'
-                        }`}
-                      >
-                        {hTitle}
+      {mobileDisplayMode === 'full_tree' && (
+        <div className="bg-gradient-to-b from-sky-200 via-sky-100 to-slate-100 rounded-2xl sm:rounded-3xl border-2 sm:border-4 border-blue-900/30 shadow-2xl overflow-hidden p-1.5 sm:p-5 relative">
+          <div className="overflow-x-auto horizontal-scroll-container pb-2">
+            {/* Outer wrapper sized to exact scaled dimensions so transform:scale leaves zero dead whitespace */}
+            <div
+              style={{
+                width: `${scaledWrapperWidth}px`,
+                height: `${scaledWrapperHeight}px`
+              }}
+              className="relative overflow-hidden mx-auto"
+            >
+              <div
+                style={{
+                  transform: `scale(${zoomLevel / 100})`,
+                  transformOrigin: 'top left',
+                  width: `${bracketTree.canvasWidth}px`,
+                  minHeight: `${unscaledSheetHeight}px`
+                }}
+                className="transition-transform duration-150 bg-white rounded-3xl border-2 border-blue-300 shadow-2xl p-6 relative"
+              >
+                {/* Header Banner */}
+                <div className="relative mb-6 pb-4 border-b-2 border-blue-200">
+                  <div className="text-center space-y-1.5">
+                    <div className="flex items-center justify-center gap-2.5">
+                      <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-amber-400 shadow-sm shrink-0 bg-white">
+                        <img
+                          src={SCHOOL_LOGO_DATA_URI}
+                          alt="Logo Trường THPT Phú Lâm"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                      <span className="text-sm sm:text-base font-black uppercase tracking-wider text-blue-900">
+                        TRƯỜNG THPT PHÚ LÂM
                       </span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                    <h1 className="text-2xl sm:text-3xl font-black font-sans tracking-tight text-blue-950 uppercase">
+                      {displayTournamentTitle}
+                    </h1>
+                  </div>
 
-            {/* =================================================================== */}
-            {/* SINGLE-BRANCH LEFT-TO-RIGHT BRACKET TREE CANVAS                     */}
-            {/* =================================================================== */}
+                  {/* Column Header Pills (Aligned Left-to-Right directly above each column) */}
+                  <div className="mt-5 relative h-9 text-xs font-black">
+                    {/* Col 0: Team Slots Header */}
+                    <div
+                      style={{ position: 'absolute', left: '30px', width: '210px' }}
+                      className="text-center"
+                    >
+                      <span className="px-4 py-1.5 rounded-full bg-blue-950 text-white shadow border border-blue-800 uppercase tracking-wide block truncate">
+                        DANH SÁCH ĐỘI ({targetTeamCount} ĐỘI)
+                      </span>
+                    </div>
+
+                    {/* Col 1..R: Round Headers from Left to Right */}
+                    {bracketTree.roundHeaders.map((hTitle, idx) => {
+                      const isFinalCol = idx === bracketTree.totalRounds - 1;
+                      const colLeft = 310 + idx * 275;
+                      const colWidth = isFinalCol ? 250 : 205;
+                      return (
+                        <div
+                          key={`col-hdr-${idx}`}
+                          style={{ position: 'absolute', left: `${colLeft}px`, width: `${colWidth}px` }}
+                          className="text-center"
+                        >
+                          <span
+                            className={`px-3.5 py-1.5 rounded-full shadow uppercase tracking-wide block truncate ${
+                              isFinalCol
+                                ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-blue-950 font-black border-2 border-amber-300'
+                                : idx === bracketTree.totalRounds - 2
+                                ? 'bg-indigo-900 text-white border border-indigo-700'
+                                : 'bg-blue-800 text-white border border-blue-600'
+                            }`}
+                          >
+                            {hTitle}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* =================================================================== */}
+                {/* SINGLE-BRANCH LEFT-TO-RIGHT BRACKET TREE CANVAS                     */}
+                {/* =================================================================== */}
             <div
               style={{
                 width: `${bracketTree.canvasWidth - 48}px`,
@@ -1224,15 +1726,17 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
                 </span>
               </div>
             </div>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* ========================================================================= */}
       {/* 3. MODALS: MATCH DETAIL & PRINT MODAL                                      */}
       {/* ========================================================================= */}
       {selectedMatchPreview && (
-        <div className="fixed bottom-6 right-6 z-40 bg-white border-2 border-blue-900 rounded-2xl shadow-2xl p-4 w-84 space-y-3 animate-in slide-in-from-bottom-5">
+        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:bottom-6 sm:right-6 z-50 bg-white border-2 border-blue-900 rounded-2xl shadow-2xl p-4 sm:w-84 space-y-3 animate-in slide-in-from-bottom-5">
           <div className="flex items-center justify-between pb-2 border-b border-slate-200">
             <span className="text-xs font-black uppercase text-blue-950 flex items-center gap-1.5">
               <Flame className="w-4 h-4 text-orange-500" />

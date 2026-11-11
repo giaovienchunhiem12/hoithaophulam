@@ -44,6 +44,7 @@ export interface Registration {
   registeredAt: string;
   emblem?: string; // Team icon / class mascot emblem emoji or symbol e.g. 🦁, 🐯, 🦅, ⚡
   notes?: string;
+  updatedAt?: number;
 }
 
 export type MatchStatus = 'Upcoming' | 'Live' | 'Finished';
@@ -69,6 +70,7 @@ export interface Match {
   groupName?: string; // "Bảng A", "Bảng B"
   tournamentId?: string; // ID of the tournament this match belongs to
   tournamentName?: string; // Name of the tournament this match belongs to
+  updatedAt?: number;
 }
 
 export interface Tournament {
@@ -86,6 +88,7 @@ export interface Tournament {
   status: 'Upcoming' | 'Live' | 'Finished';
   teamsCount?: number;
   matchesCount?: number;
+  updatedAt?: number;
 }
 
 export interface MedalTally {
@@ -126,6 +129,12 @@ export interface DrawStateRecord {
   updatedAt: number;
 }
 
+export interface DeletedIdsRecord {
+  registrations?: string[];
+  matches?: string[];
+  tournaments?: string[];
+}
+
 export interface TournamentData {
   sports: SportCategory[];
   registrations: Registration[];
@@ -135,6 +144,7 @@ export interface TournamentData {
   tournaments?: Tournament[];
   activeTournamentId?: string;
   drawStates?: Record<string, DrawStateRecord>;
+  deletedIds?: DeletedIdsRecord;
   updatedAt?: number;
 }
 

@@ -88,30 +88,30 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
 
 
   return (
-    <div className="py-8 bg-white min-h-screen text-slate-900">
-      <div className="max-w-full px-4 sm:px-6 lg:px-8 mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+    <div className="py-3 sm:py-8 bg-white min-h-screen text-slate-900">
+      <div className="max-w-full px-2 sm:px-6 lg:px-8 mx-auto space-y-4 sm:space-y-8">
         
         {/* Royal Blue Floating Header Bar */}
-        <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 text-white rounded-2xl shadow-xl border-4 border-amber-400/90 p-6 md:p-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
+        <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 text-white rounded-2xl shadow-xl border-2 sm:border-4 border-amber-400/90 p-3.5 sm:p-6 md:p-8 flex flex-col md:flex-row md:items-end justify-between gap-3.5 sm:gap-6">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold uppercase tracking-wider border border-amber-400/30">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full bg-amber-400/20 text-amber-300 text-[10px] sm:text-xs font-bold uppercase tracking-wider border border-amber-400/30">
               <Trophy className="w-3.5 h-3.5 text-amber-400" />
               <span>Lịch Thi Đấu & Cây Sơ Đồ Trực Tiếp</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-white font-sans font-bold tracking-tight mt-2">
+            <h1 className="text-xl sm:text-3xl md:text-4xl font-extrabold text-white font-sans font-bold tracking-tight mt-1.5 sm:mt-2">
               Xếp Lịch & Sơ Đồ Thi Đấu
             </h1>
-            <p className="text-sm text-blue-100/90 mt-1">
+            <p className="text-xs sm:text-sm text-blue-100/90 mt-1">
               Theo dõi thời gian, địa điểm thi đấu và sơ đồ loại trực tiếp các môn thể thao THPT Phú Lâm.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* Toggle View Mode */}
-            <div className="bg-blue-950/90 p-1.5 rounded-xl border-2 border-blue-800 flex items-center gap-1 text-xs font-medium shadow-inner">
+            <div className="bg-blue-950/90 p-1 rounded-xl border-2 border-blue-800 flex items-center gap-1 text-[11px] sm:text-xs font-medium shadow-inner w-full sm:w-auto">
               <button
                 onClick={() => setActiveView('list')}
-                className={`px-3.5 py-1.5 rounded-lg transition-colors font-bold ${
+                className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1.5 rounded-lg transition-colors font-bold whitespace-nowrap ${
                   activeView === 'list'
                     ? 'bg-amber-400 text-blue-950 shadow-md font-black'
                     : 'text-blue-200 hover:text-white'
@@ -121,31 +121,31 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
               </button>
               <button
                 onClick={() => setActiveView('bracket')}
-                className={`px-3.5 py-1.5 rounded-lg transition-colors font-bold ${
+                className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1.5 rounded-lg transition-colors font-bold whitespace-nowrap ${
                   activeView === 'bracket'
                     ? 'bg-amber-400 text-blue-950 shadow-md font-black'
                     : 'text-blue-200 hover:text-white'
                 }`}
               >
-                Cây Sơ Đồ (Bracket)
+                Cây Sơ Đồ
               </button>
               <button
                 onClick={() => setActiveView('draw')}
-                className={`px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 font-bold ${
+                className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1.5 rounded-lg transition-colors flex items-center justify-center gap-1 font-bold whitespace-nowrap ${
                   activeView === 'draw'
                     ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-blue-950 shadow-md font-black'
                     : 'text-blue-200 hover:text-white'
                 }`}
               >
-                <Shuffle className="w-3.5 h-3.5" />
-                <span>🎲 Bốc Thăm & Chia Bảng</span>
+                <Shuffle className="w-3.5 h-3.5 shrink-0" />
+                <span>🎲 Bốc Thăm</span>
               </button>
             </div>
 
             {/* Print Bracket Diagram Button */}
             <button
               onClick={() => setIsPrintModalOpen(true)}
-              className="py-2 px-3.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-blue-950 font-black text-xs rounded-xl shadow-md border border-amber-300 transition-all flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95"
+              className="py-2 px-3 sm:px-3.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-blue-950 font-black text-xs rounded-xl shadow-md border border-amber-300 transition-all flex items-center gap-1.5 cursor-pointer"
               title="In sơ đồ nhánh thi đấu dạng biểu đồ chuẩn A4"
             >
               <Printer className="w-4 h-4 text-blue-950" />
@@ -156,7 +156,7 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
             {isAdmin && (
               <button
                 onClick={onOpenAddMatch}
-                className="py-2.5 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/20"
+                className="py-2 px-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/20"
               >
                 <Plus className="w-4 h-4" />
                 <span>Thêm Trận Đấu</span>
@@ -168,7 +168,7 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
         {/* ============================================================== */}
         {/* KHU VỰC CÁC GIẢI ĐẤU ĐỘC LẬP / RIÊNG BIỆT (KHÔNG NHẬP CHUNG)    */}
         {/* ============================================================== */}
-        <div className="bg-slate-50 border-2 border-slate-300 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="bg-slate-50 border-2 border-slate-300 rounded-2xl sm:rounded-3xl p-3 sm:p-6 shadow-sm space-y-3 sm:space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2">

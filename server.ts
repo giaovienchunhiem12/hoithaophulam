@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { initialTournamentData } from './src/data/mockSportsData.js';
 import { Match, Registration, Announcement, Tournament, TournamentData, DrawStateRecord } from './src/types/sports.js';
+import { mergeTournamentStates } from './src/utils/stateMerger.js';
 
 dotenv.config();
 
@@ -32,20 +33,24 @@ function loadPersistedState(): TournamentData {
     if (fs.existsSync(STATE_FILE)) {
       const raw = fs.readFileSync(STATE_FILE, 'utf-8');
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.sports)) {
+      if (parsed && typeof parsed === 'object') {
         const hasContent =
           (Array.isArray(parsed.registrations) && parsed.registrations.length > 0) ||
           (Array.isArray(parsed.matches) && parsed.matches.length > 0) ||
           (Array.isArray(parsed.tournaments) && parsed.tournaments.length > 0) ||
           parsed.explicitlyCleared === true;
         if (hasContent) {
-          return {
-            ...initialTournamentData,
-            ...parsed,
-            sports: initialTournamentData.sports,
-            drawStates: parsed.drawStates || {},
-            updatedAt: parsed.updatedAt || Date.now(),
-          };
+          // Preserve 100% of old persisted data and only additively merge any new items from initialTournamentData
+          const merged = mergeTournamentStates(parsed, initialTournamentData, {
+            allowNewerUpdates: false,
+            baseSports: initialTournamentData.sports,
+          });
+          try {
+            fs.writeFileSync(STATE_FILE, JSON.stringify(merged), 'utf-8');
+          } catch (e) {
+            console.warn('Failed to write merged state file:', e);
+          }
+          return merged;
         }
       }
     }
@@ -136,37 +141,17 @@ app.get('/api/data', (_req, res) => {
   res.json(tournamentState);
 });
 
-// Full client-to-server state reconciliation endpoint
+// Full client-to-server additive state reconciliation endpoint (preserves old data, adds new data)
 app.post('/api/sync', (req, res) => {
   const incoming = req.body as Partial<TournamentData>;
   if (!incoming) {
     return res.status(400).json({ error: 'Invalid sync payload' });
   }
 
-  if (Array.isArray(incoming.registrations)) {
-    tournamentState.registrations = incoming.registrations;
-  }
-  if (Array.isArray(incoming.matches)) {
-    tournamentState.matches = incoming.matches;
-  }
-  if (Array.isArray(incoming.tournaments)) {
-    tournamentState.tournaments = incoming.tournaments;
-  }
-  if (Array.isArray(incoming.medalTallies)) {
-    tournamentState.medalTallies = incoming.medalTallies;
-  }
-  if (Array.isArray(incoming.announcements)) {
-    tournamentState.announcements = incoming.announcements;
-  }
-  if (typeof incoming.activeTournamentId === 'string') {
-    tournamentState.activeTournamentId = incoming.activeTournamentId;
-  }
-  if (incoming.drawStates && typeof incoming.drawStates === 'object') {
-    tournamentState.drawStates = {
-      ...(tournamentState.drawStates || {}),
-      ...incoming.drawStates,
-    };
-  }
+  tournamentState = mergeTournamentStates(tournamentState, incoming, {
+    allowNewerUpdates: true,
+    baseSports: initialTournamentData.sports,
+  });
   tournamentState.explicitlyCleared = false;
   saveStateAndBroadcast();
   res.json({ success: true, data: tournamentState });
@@ -194,28 +179,26 @@ app.post('/api/draw-state', (req, res) => {
 
   tournamentState.drawStates[sportId] = record;
 
-  // If live matches/tournament were also provided, update the active tournament matches immediately
+  // If live matches/tournament were also provided, additively merge them while preserving existing scores
   if (tournament) {
     if (!tournamentState.tournaments) {
       tournamentState.tournaments = [];
     }
     const existsIdx = tournamentState.tournaments.findIndex((t: Tournament) => t.id === tournament.id);
     if (existsIdx >= 0) {
-      tournamentState.tournaments[existsIdx] = tournament;
+      tournamentState.tournaments[existsIdx] = { ...tournamentState.tournaments[existsIdx], ...tournament, updatedAt: Date.now() };
     } else {
-      tournamentState.tournaments.unshift(tournament);
+      tournamentState.tournaments.unshift({ ...tournament, updatedAt: Date.now() });
     }
     tournamentState.activeTournamentId = tournament.id;
   }
 
   if (Array.isArray(matches) && matches.length > 0) {
-    const targetTourId = tournament?.id || matches[0]?.tournamentId;
-    const remainingMatches = tournamentState.matches.filter((m: Match) => {
-      if (targetTourId && m.tournamentId === targetTourId) return false;
-      if (!targetTourId && m.sportId === sportId) return false;
-      return true;
-    });
-    tournamentState.matches = [...matches, ...remainingMatches];
+    tournamentState = mergeTournamentStates(
+      tournamentState,
+      { matches: matches.map((m: Match) => ({ ...m, updatedAt: m.updatedAt || Date.now() })) },
+      { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
+    );
   }
 
   saveStateAndBroadcast();
@@ -232,11 +215,12 @@ app.post('/api/register', (req, res) => {
     id: req.body.id || `REG-${Date.now().toString().slice(-4)}`,
     status: 'Approved',
     registeredAt: req.body.registeredAt || new Date().toISOString().split('T')[0],
+    updatedAt: Date.now(),
   };
 
   const existsIdx = tournamentState.registrations.findIndex((r) => r.id === newReg.id);
   if (existsIdx >= 0) {
-    tournamentState.registrations[existsIdx] = newReg;
+    tournamentState.registrations[existsIdx] = { ...tournamentState.registrations[existsIdx], ...newReg };
   } else {
     tournamentState.registrations.unshift(newReg);
   }
@@ -252,11 +236,14 @@ app.post('/api/register/bulk', (req, res) => {
     id: item.id || `REG-${(Date.now() + idx).toString().slice(-5)}`,
     status: 'Approved',
     registeredAt: item.registeredAt || new Date().toISOString().split('T')[0],
+    updatedAt: Date.now(),
   }));
 
-  const existingIds = new Set(createdRegs.map((r) => r.id));
-  const filteredExisting = tournamentState.registrations.filter((r) => !existingIds.has(r.id));
-  tournamentState.registrations = [...createdRegs, ...filteredExisting];
+  tournamentState = mergeTournamentStates(
+    tournamentState,
+    { registrations: createdRegs },
+    { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
+  );
   tournamentState.explicitlyCleared = false;
   saveStateAndBroadcast();
   res.json({ success: true, count: createdRegs.length, registrations: createdRegs, updatedAt: tournamentState.updatedAt });
@@ -265,6 +252,13 @@ app.post('/api/register/bulk', (req, res) => {
 app.post('/api/register/delete', (req, res) => {
   const { id } = req.body;
   tournamentState.registrations = tournamentState.registrations.filter((r) => r.id !== id);
+  if (id) {
+    const prevDeleted = tournamentState.deletedIds?.registrations || [];
+    tournamentState.deletedIds = {
+      ...tournamentState.deletedIds,
+      registrations: Array.from(new Set([...prevDeleted, id])),
+    };
+  }
   saveStateAndBroadcast();
   res.json({ success: true, count: tournamentState.registrations.length, updatedAt: tournamentState.updatedAt });
 });
@@ -276,6 +270,7 @@ app.post('/api/register/update', (req, res) => {
     tournamentState.registrations[index] = {
       ...tournamentState.registrations[index],
       ...updatedFields,
+      updatedAt: Date.now(),
     };
     saveStateAndBroadcast();
     res.json({ success: true, registration: tournamentState.registrations[index], updatedAt: tournamentState.updatedAt });
@@ -301,30 +296,27 @@ app.post('/api/register/clear', (_req, res) => {
 app.post('/api/tournament/create', (req, res) => {
   const { matches, tournament } = req.body;
 
-  // 1. Save or update the tournament in tournaments array
+  // 1. Save or update the tournament in tournaments array without removing existing tournaments
   if (tournament) {
     if (!tournamentState.tournaments) {
       tournamentState.tournaments = [];
     }
     const existsIdx = tournamentState.tournaments.findIndex((t: Tournament) => t.id === tournament.id);
     if (existsIdx >= 0) {
-      tournamentState.tournaments[existsIdx] = tournament;
+      tournamentState.tournaments[existsIdx] = { ...tournamentState.tournaments[existsIdx], ...tournament, updatedAt: Date.now() };
     } else {
-      tournamentState.tournaments.unshift(tournament);
+      tournamentState.tournaments.unshift({ ...tournament, updatedAt: Date.now() });
     }
     tournamentState.activeTournamentId = tournament.id;
   }
 
-  // 2. Replace matches belonging to the same tournamentId (or same IDs) while preserving other tournaments
+  // 2. Additively merge matches while preserving existing matches and any recorded scores
   if (Array.isArray(matches) && matches.length > 0) {
-    const newIds = new Set(matches.map((m: Match) => m.id));
-    const targetTourId = tournament?.id;
-    const remainingMatches = tournamentState.matches.filter((m: Match) => {
-      if (newIds.has(m.id)) return false;
-      if (targetTourId && m.tournamentId === targetTourId) return false;
-      return true;
-    });
-    tournamentState.matches = [...matches, ...remainingMatches];
+    tournamentState = mergeTournamentStates(
+      tournamentState,
+      { matches: matches.map((m: Match) => ({ ...m, updatedAt: m.updatedAt || Date.now() })) },
+      { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
+    );
   }
 
   tournamentState.explicitlyCleared = false;
@@ -346,10 +338,16 @@ app.post('/api/tournament/delete-tournament', (req, res) => {
     return res.status(400).json({ error: 'Missing tournamentId' });
   }
 
+  const removedMatchIds = tournamentState.matches.filter((m: Match) => m.tournamentId === tournamentId).map((m: Match) => m.id);
   tournamentState.matches = tournamentState.matches.filter((m: Match) => m.tournamentId !== tournamentId);
   if (tournamentState.tournaments) {
     tournamentState.tournaments = tournamentState.tournaments.filter((t: Tournament) => t.id !== tournamentId);
   }
+  tournamentState.deletedIds = {
+    ...tournamentState.deletedIds,
+    tournaments: Array.from(new Set([...(tournamentState.deletedIds?.tournaments || []), tournamentId])),
+    matches: Array.from(new Set([...(tournamentState.deletedIds?.matches || []), ...removedMatchIds])),
+  };
   if (tournamentState.activeTournamentId === tournamentId) {
     tournamentState.activeTournamentId = tournamentState.tournaments?.[0]?.id || 'all';
   }
@@ -385,7 +383,7 @@ app.post('/api/match/update', (req, res) => {
   const matchIndex = tournamentState.matches.findIndex((m) => m.id === id);
 
   if (matchIndex !== -1) {
-    const updatedMatch = {
+    const updatedMatch: Match = {
       ...tournamentState.matches[matchIndex],
       ...(teamA !== undefined ? { teamA } : {}),
       ...(teamB !== undefined ? { teamB } : {}),
@@ -401,6 +399,7 @@ app.post('/api/match/update', (req, res) => {
       ...(venue !== undefined ? { venue } : {}),
       ...(mvpPlayer !== undefined ? { mvpPlayer } : {}),
       ...(commentary !== undefined ? { commentary } : {}),
+      updatedAt: Date.now(),
     };
     tournamentState.matches[matchIndex] = updatedMatch;
 
@@ -435,17 +434,24 @@ app.post('/api/match/update', (req, res) => {
 
     saveStateAndBroadcast();
     res.json({ success: true, match: updatedMatch, medalTallies: tournamentState.medalTallies, updatedAt: tournamentState.updatedAt });
-  } else if (id && req.body.sportId) {
-    // Upsert match if it was created on the client
+  } else if (id) {
+    // Upsert match even if not previously in server matches array
     const newMatch: Match = {
+      sportId: 'football',
+      subCategory: 'Chính thức',
+      stage: 'Vòng bảng',
+      teamA: 'Đội A',
+      teamB: 'Đội B',
       ...req.body,
+      id,
       status: req.body.status || 'Upcoming',
+      updatedAt: Date.now(),
     };
     tournamentState.matches.push(newMatch);
     saveStateAndBroadcast();
     res.json({ success: true, match: newMatch, medalTallies: tournamentState.medalTallies, updatedAt: tournamentState.updatedAt });
   } else {
-    res.status(404).json({ error: 'Match not found' });
+    res.status(400).json({ error: 'Missing match id' });
   }
 });
 
@@ -455,6 +461,10 @@ app.post('/api/match/delete', (req, res) => {
     return res.status(400).json({ error: 'Missing match id' });
   }
   tournamentState.matches = tournamentState.matches.filter((m) => m.id !== id);
+  tournamentState.deletedIds = {
+    ...tournamentState.deletedIds,
+    matches: Array.from(new Set([...(tournamentState.deletedIds?.matches || []), id])),
+  };
   saveStateAndBroadcast();
   res.json({ success: true, count: tournamentState.matches.length, updatedAt: tournamentState.updatedAt });
 });
@@ -464,10 +474,17 @@ app.post('/api/tournament/delete', (req, res) => {
   if (!sportId) {
     return res.status(400).json({ error: 'Missing sportId' });
   }
+  const removedMatchIds = tournamentState.matches.filter((m) => m.sportId === sportId).map((m) => m.id);
+  const removedTourIds = (tournamentState.tournaments || []).filter((t) => t.sportId === sportId).map((t) => t.id);
   tournamentState.matches = tournamentState.matches.filter((m) => m.sportId !== sportId);
   if (tournamentState.tournaments) {
     tournamentState.tournaments = tournamentState.tournaments.filter((t) => t.sportId !== sportId);
   }
+  tournamentState.deletedIds = {
+    ...tournamentState.deletedIds,
+    tournaments: Array.from(new Set([...(tournamentState.deletedIds?.tournaments || []), ...removedTourIds])),
+    matches: Array.from(new Set([...(tournamentState.deletedIds?.matches || []), ...removedMatchIds])),
+  };
   if (tournamentState.drawStates && tournamentState.drawStates[sportId]) {
     delete tournamentState.drawStates[sportId];
   }
