@@ -9,6 +9,7 @@ interface GroupAndDrawToolProps {
   selectedSportId?: SportId;
   numGroupsDefault?: number;
   activeTournamentId?: string;
+  activeTournamentSportId?: SportId;
   drawStates?: Record<string, DrawStateRecord>;
   onApplyMatches: (newMatches: Match[], newTournament?: Tournament) => void;
   onClose?: () => void;
@@ -39,6 +40,7 @@ export const GroupAndDrawTool: React.FC<GroupAndDrawToolProps> = ({
   selectedSportId: propSportId = 'caro',
   numGroupsDefault = 1,
   activeTournamentId,
+  activeTournamentSportId,
   drawStates = {},
   onApplyMatches,
   onClose,
@@ -79,16 +81,17 @@ export const GroupAndDrawTool: React.FC<GroupAndDrawToolProps> = ({
 
   const currentSport = sports.find((s) => s.id === selectedSportId) || sports[0];
 
-  // Get list of teams available for draw for current sport
-  const registeredTeamsForSport = registrations
-    .filter((r) => r.sportId === selectedSportId)
-    .map((r) => `Lớp ${r.className}`);
+  // Get list of teams available for draw strictly for current sport (never fall back to other sports or hardcoded 20 classes)
+  const registeredTeamsForSport = Array.from(
+    new Set(
+      registrations
+        .filter((r) => r.sportId === selectedSportId)
+        .map((r) => r.className.trim())
+        .filter(Boolean)
+    )
+  );
 
-  // Fallback to all 20 classes
-  const teamsToDraw =
-    registeredTeamsForSport.length >= 4
-      ? registeredTeamsForSport
-      : ALL_CLASSES.map((c) => `Lớp ${c}`);
+  const teamsToDraw = registeredTeamsForSport;
 
   // Handle Manual Assignment Change
   const handleAssignClassGroup = (classNameOnly: string, groupName: string) => {
@@ -106,12 +109,12 @@ export const GroupAndDrawTool: React.FC<GroupAndDrawToolProps> = ({
     const groupMap: { [gName: string]: string[] } = {};
     activeGroupNames.forEach((gn) => (groupMap[gn] = []));
 
-    ALL_CLASSES.forEach((c) => {
-      const g = manualAssignments[c] || activeGroupNames[0];
+    teamsToDraw.forEach((teamName) => {
+      const g = manualAssignments[teamName] || activeGroupNames[0];
       if (groupMap[g]) {
-        groupMap[g].push(`Lớp ${c}`);
+        groupMap[g].push(teamName);
       } else {
-        groupMap[activeGroupNames[0]].push(`Lớp ${c}`);
+        groupMap[activeGroupNames[0]].push(teamName);
       }
     });
 
@@ -524,6 +527,7 @@ export const GroupAndDrawTool: React.FC<GroupAndDrawToolProps> = ({
           numGroupsDefault={numGroups}
           tournamentName={tournamentName}
           activeTournamentId={activeTournamentId}
+          activeTournamentSportId={activeTournamentSportId}
           drawStates={drawStates}
           onApplyMatches={onApplyMatches}
           onClose={onClose}
@@ -682,9 +686,9 @@ export const GroupAndDrawTool: React.FC<GroupAndDrawToolProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-            {ALL_CLASSES.map((cls) => (
+            {teamsToDraw.map((cls) => (
               <div key={cls} className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1">
-                <div className="text-xs font-black text-slate-800">Lớp {cls}</div>
+                <div className="text-xs font-black text-slate-800">{cls}</div>
                 <select
                   value={manualAssignments[cls] || activeGroupNames[0]}
                   onChange={(e) => handleAssignClassGroup(cls, e.target.value)}

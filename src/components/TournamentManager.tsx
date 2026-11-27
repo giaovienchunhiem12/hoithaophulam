@@ -2198,11 +2198,12 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
             sports={sports}
             registrations={registrations}
             selectedSportId={selectedSportId}
+            tournamentName={tournamentName}
             subCategory={subCategory}
             venue={venue}
             startDate={startDate}
             numGroupsDefault={numGroups}
-            activeTournamentId={activeTournamentId}
+            createNewTournament={true}
             drawStates={drawStates}
             onAddTeamsClick={() => setActiveSubTab('add_manual')}
             onApplyMatches={(newMatches, createdTour) => {

@@ -152,7 +152,7 @@ export const PrintBracketModal: React.FC<PrintBracketModalProps> = ({
       });
     }
 
-    if ((result.length === 0 || printScope === 'all_single_branch') && sportRegs.length > 0) {
+    if (scopedMatches.length === 0 && result.length === 0 && sportRegs.length > 0) {
       sportRegs.forEach((r) => {
         const label = r.className.trim();
         if (label && !seen.has(label)) {
@@ -167,10 +167,14 @@ export const PrintBracketModal: React.FC<PrintBracketModalProps> = ({
     }
 
     return result;
-  }, [scopedMatches, sportRegs, registrations, printScope]);
+  }, [scopedMatches, sportRegs, registrations]);
 
   // Target team count strictly follows the current tournament's teams (minimum 4 if empty)
   const targetTeamCount = useMemo(() => {
+    if (scopedMatches.length > 0 && extractedTeams.length >= 2) {
+      return extractedTeams.length;
+    }
+
     const effectiveTourCount =
       printScope === 'all_single_branch' && tournamentTeamsCount && tournamentTeamsCount >= 2
         ? tournamentTeamsCount

@@ -13,6 +13,8 @@ interface InteractiveBracketDrawProps {
   registrations: Registration[];
   selectedSportId?: SportId;
   activeTournamentId?: string;
+  activeTournamentSportId?: SportId;
+  createNewTournament?: boolean;
   drawStates?: Record<string, DrawStateRecord>;
   onApplyMatches: (matches: Match[], newTournament?: Tournament) => void;
   onClose?: () => void;
@@ -39,6 +41,8 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
   registrations,
   selectedSportId: initialSportId = 'caro',
   activeTournamentId,
+  activeTournamentSportId,
+  createNewTournament = false,
   drawStates = {},
   onApplyMatches,
   onClose,
@@ -61,6 +65,7 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [branchViewMode, setBranchViewMode] = useState<'tree' | 'grid'>('tree');
   const lastSyncedDrawTimestampRef = useRef<number>(savedForSport?.updatedAt || 0);
+  const draftTourIdsRef = useRef<Record<string, string>>({});
 
   // Get active sport
   const currentSport = sports.find((s) => s.id === sportId) || sports[0];
@@ -504,7 +509,24 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
     preferExistingTourId = true,
     poolsToUse: Record<string, string[]> = groupPools
   ) => {
-    const timestamp = preferExistingTourId ? sportId.toUpperCase() : Date.now().toString().slice(-4);
+    const canReuseExisting =
+      !createNewTournament &&
+      preferExistingTourId &&
+      Boolean(activeTournamentId) &&
+      activeTournamentId !== 'all' &&
+      (!activeTournamentSportId || activeTournamentSportId === sportId);
+
+    let tourId: string;
+    if (canReuseExisting && activeTournamentId) {
+      tourId = activeTournamentId;
+    } else {
+      if (!draftTourIdsRef.current[sportId]) {
+        draftTourIdsRef.current[sportId] = `TOUR-${sportId.toUpperCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      }
+      tourId = draftTourIdsRef.current[sportId];
+    }
+
+    const timestamp = tourId.replace(/^TOUR-/, '');
     const generatedMatches: Match[] = [];
     const groupsList = groupLetters.slice(0, groupsCountToUse).map((l) => `Bảng ${l}`);
 
@@ -788,13 +810,13 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
       });
     }
 
-    const tourId =
-      preferExistingTourId && activeTournamentId && activeTournamentId !== 'all'
-        ? activeTournamentId
-        : `TOUR-${sportId.toUpperCase()}-2026`;
     const effectiveTourName =
       customTournamentName.trim() || `Giải ${currentSport?.name || 'Thể Thao'} THPT Phú Lâm 2026`;
     const assignedCount = slotsToUse.filter((s) => s.assignedTeam).length;
+    const exactTeamsCount =
+      candidateTeams.length > 0
+        ? candidateTeams.length
+        : Math.max(assignedCount, slotsToUse.length);
     const newTournamentObj: Tournament = {
       id: tourId,
       name: effectiveTourName,
@@ -807,7 +829,7 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
       venue,
       createdAt: new Date().toISOString(),
       status: 'Upcoming',
-      teamsCount: Math.max(assignedCount, candidateTeams.length, slotsToUse.length),
+      teamsCount: exactTeamsCount,
       matchesCount: generatedMatches.length,
     };
 
@@ -820,7 +842,7 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
     return { matchesWithTour, newTournamentObj };
   };
 
-  // Push live draw state & updated matches to server so all devices sync immediately
+  // Push live draw state to server so all devices sync spins without overwriting unrelated tournaments
   const syncDrawStateToServer = (
     slotsToSync: BracketSlot[],
     poolsToSync: Record<string, string[]> = groupPools,
@@ -828,12 +850,6 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
   ) => {
     const now = Date.now();
     lastSyncedDrawTimestampRef.current = now;
-    const { matchesWithTour, newTournamentObj } = buildMatchesAndTournamentFromSlots(
-      slotsToSync,
-      groupsCountToSync,
-      true,
-      poolsToSync
-    );
 
     fetch('/api/draw-state', {
       method: 'POST',
@@ -844,8 +860,6 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
         groupPools: poolsToSync,
         bracketSlots: slotsToSync,
         customTournamentName,
-        matches: matchesWithTour,
-        tournament: newTournamentObj,
       }),
     })
       .then((r) => r.json())
@@ -866,6 +880,8 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
     );
     syncDrawStateToServer(bracketSlots, groupPools, numGroups);
     onApplyMatches(matchesWithTour, newTournamentObj);
+    // Rotate draft ID after applying so any future tournament created here gets its own fresh ID
+    delete draftTourIdsRef.current[sportId];
     setAppliedSuccess(true);
   };
 

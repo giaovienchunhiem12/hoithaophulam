@@ -4,6 +4,7 @@ import {
   BarChart3, Users, Eye, Crown, Flame, CheckCircle2, Clock
 } from 'lucide-react';
 import { Tournament, SportCategory, Match, Registration } from '../types/sports';
+import { isSystemPlaceholderTeam } from '../data/mockSportsData';
 import { getSportIcon } from '../utils/sportIcons';
 import { TournamentDetailModal, TournamentDetailTab } from './TournamentDetailModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -167,8 +168,8 @@ export const HomeCreatedTournaments: React.FC<HomeCreatedTournamentsProps> = ({
               const sameSportCount = tournaments.filter((t) => t.sportId === tour.sportId).length;
               const tourMatches = matches.filter(
                 (m) =>
-                  m.tournamentId === tour.id ||
-                  (!m.tournamentId && sameSportCount === 1 && m.sportId === tour.sportId)
+                  m.sportId === tour.sportId &&
+                  (m.tournamentId === tour.id || (!m.tournamentId && sameSportCount === 1))
               );
               const finishedCount = tourMatches.filter((m) => m.status === 'Finished').length;
               const liveCount = tourMatches.filter((m) => m.status === 'Live').length;
@@ -186,8 +187,20 @@ export const HomeCreatedTournaments: React.FC<HomeCreatedTournamentsProps> = ({
                     : grandFinal.teamB
                   : null;
 
+              const sportRegs = registrations.filter((r) => r.sportId === tour.sportId);
+              const teamsInMatches = new Set<string>();
+              tourMatches.forEach((m) => {
+                if (m.teamA && !isSystemPlaceholderTeam(m.teamA, sportRegs)) {
+                  teamsInMatches.add(m.teamA.trim());
+                }
+                if (m.teamB && !isSystemPlaceholderTeam(m.teamB, sportRegs)) {
+                  teamsInMatches.add(m.teamB.trim());
+                }
+              });
               const teamsCount =
-                tour.teamsCount || registrations.filter((r) => r.sportId === tour.sportId).length;
+                teamsInMatches.size > 0
+                  ? teamsInMatches.size
+                  : tour.teamsCount || sportRegs.length;
 
               const formatText =
                 tour.format === 'group_knockout'

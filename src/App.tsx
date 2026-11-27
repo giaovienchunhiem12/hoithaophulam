@@ -362,8 +362,14 @@ export default function App() {
 
   const handleCreateTournament = async (newMatches: Match[], newTournament?: Tournament) => {
     const now = Date.now();
-    const stampedMatches = newMatches.map((m) => ({ ...m, updatedAt: now }));
     const stampedTour = newTournament ? { ...newTournament, updatedAt: now } : undefined;
+    const stampedMatches = newMatches.map((m) => ({
+      ...m,
+      sportId: m.sportId || stampedTour?.sportId || m.sportId,
+      tournamentId: m.tournamentId || stampedTour?.id,
+      tournamentName: m.tournamentName || stampedTour?.name,
+      updatedAt: now,
+    }));
 
     setData((prev) => {
       const prevTournaments = prev.tournaments || [];
@@ -371,13 +377,32 @@ export default function App() {
         ? [stampedTour, ...prevTournaments.filter((t) => t.id !== stampedTour.id)]
         : prevTournaments;
 
-      // PRESERVE ALL PREVIOUS MATCHES! Only add or update matches with exact same ID
+      // PRESERVE ALL OTHER TOURNAMENTS' MATCHES; replace only matches belonging to this stampedTour.id
       const newIds = new Set(stampedMatches.map((m) => m.id));
-      const remainingMatches = prev.matches.filter((m) => !newIds.has(m.id));
+      const replacedMatchIds = stampedTour
+        ? prev.matches
+            .filter((m) => m.tournamentId === stampedTour.id && !newIds.has(m.id))
+            .map((m) => m.id)
+        : [];
+      const remainingMatches = prev.matches.filter(
+        (m) => !newIds.has(m.id) && (!stampedTour || m.tournamentId !== stampedTour.id)
+      );
       return {
         ...prev,
         tournaments: updatedTournaments,
         matches: [...stampedMatches, ...remainingMatches],
+        deletedIds: {
+          ...(prev.deletedIds || {}),
+          tournaments: stampedTour
+            ? (prev.deletedIds?.tournaments || []).filter((id) => id !== stampedTour.id)
+            : prev.deletedIds?.tournaments || [],
+          matches: Array.from(
+            new Set([
+              ...(prev.deletedIds?.matches || []).filter((id) => !newIds.has(id)),
+              ...replacedMatchIds,
+            ])
+          ),
+        },
         activeTournamentId: stampedTour?.id || prev.activeTournamentId,
         updatedAt: now,
       };

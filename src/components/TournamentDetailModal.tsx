@@ -91,13 +91,14 @@ export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
     setActiveTab(initialTab);
   }, [initialTab, tournament.id]);
 
-  // Matches strictly belonging to this tournament (or legacy unlinked if only 1 tournament for this sport)
+  // Matches strictly belonging to this tournament & matching its sportId (never pull matches from another sport)
   const tourMatches = useMemo(() => {
     const sameSportTours = allTournaments.filter((t) => t.sportId === tournament.sportId);
     return matches.filter(
       (m) =>
-        m.tournamentId === tournament.id ||
-        (!m.tournamentId && sameSportTours.length === 1 && m.sportId === tournament.sportId)
+        m.sportId === tournament.sportId &&
+        (m.tournamentId === tournament.id ||
+          (!m.tournamentId && sameSportTours.length === 1))
     );
   }, [matches, tournament.id, tournament.sportId, allTournaments]);
 
@@ -105,6 +106,20 @@ export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
     () => registrations.filter((r) => r.sportId === tournament.sportId),
     [registrations, tournament.sportId]
   );
+
+  const tourTeamsCount = useMemo(() => {
+    const teamsInMatches = new Set<string>();
+    tourMatches.forEach((m) => {
+      if (m.teamA && !isSystemPlaceholderTeam(m.teamA, sportRegistrations)) {
+        teamsInMatches.add(m.teamA.trim());
+      }
+      if (m.teamB && !isSystemPlaceholderTeam(m.teamB, sportRegistrations)) {
+        teamsInMatches.add(m.teamB.trim());
+      }
+    });
+    if (teamsInMatches.size > 0) return teamsInMatches.size;
+    return tournament.teamsCount || sportRegistrations.length;
+  }, [tourMatches, sportRegistrations, tournament.teamsCount]);
 
   const finishedMatches = useMemo(
     () => tourMatches.filter((m) => m.status === 'Finished'),
@@ -335,7 +350,7 @@ export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
                 </span>
                 <span className="flex items-center gap-1 text-amber-300 font-bold">
                   <Users className="w-3 h-3" />
-                  {tournament.teamsCount || sportRegistrations.length} đội · {tourMatches.length} trận
+                  {tourTeamsCount} đội · {tourMatches.length} trận
                 </span>
               </div>
             </div>
@@ -626,7 +641,7 @@ export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
                 isAdmin={isAdmin}
                 onOpenMatchEdit={onOpenMatchEdit}
                 tournamentName={tournament.name}
-                tournamentTeamsCount={tournament.teamsCount}
+                tournamentTeamsCount={tourTeamsCount}
               />
             </div>
           )}

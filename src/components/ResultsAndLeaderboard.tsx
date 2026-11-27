@@ -102,8 +102,11 @@ export const ResultsAndLeaderboard: React.FC<ResultsAndLeaderboardProps> = ({
   const tournamentsResultData = useMemo(() => {
     return tournaments.map((tour) => {
       const tourSport = sports.find((s) => s.id === tour.sportId) || sports[0];
+      const sameSportCount = tournaments.filter((t) => t.sportId === tour.sportId).length;
       const tourMatches = matches.filter(
-        (m) => m.tournamentId === tour.id || (!m.tournamentId && tournaments.length === 1)
+        (m) =>
+          m.sportId === tour.sportId &&
+          (m.tournamentId === tour.id || (!m.tournamentId && sameSportCount === 1))
       );
       const finishedMatches = tourMatches.filter((m) => m.status === 'Finished');
       const liveMatches = tourMatches.filter((m) => m.status === 'Live');
@@ -169,11 +172,16 @@ export const ResultsAndLeaderboard: React.FC<ResultsAndLeaderboardProps> = ({
 
   // If a specific tournament is selected, filter matches strictly by that tournament
   const tournamentMatches = useMemo(() => {
-    if (selectedTournamentFilter === 'all') {
+    if (selectedTournamentFilter === 'all' || !activeTournament) {
       return matches;
     }
-    return matches.filter((m) => m.tournamentId === selectedTournamentFilter || (!m.tournamentId && tournaments.length === 1));
-  }, [matches, selectedTournamentFilter, tournaments.length]);
+    const sameSportCount = tournaments.filter((t) => t.sportId === activeTournament.sportId).length;
+    return matches.filter(
+      (m) =>
+        m.sportId === activeTournament.sportId &&
+        (m.tournamentId === selectedTournamentFilter || (!m.tournamentId && sameSportCount === 1))
+    );
+  }, [matches, selectedTournamentFilter, activeTournament, tournaments]);
 
   // Matches of the currently active sport within the selected tournament
   const sportMatches = useMemo(() => {

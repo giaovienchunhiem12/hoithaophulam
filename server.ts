@@ -159,7 +159,7 @@ app.post('/api/sync', (req, res) => {
 
 // Live Bracket Draw State Sync (syncs random wheel spins & slot assignments across devices)
 app.post('/api/draw-state', (req, res) => {
-  const { sportId, numGroups, groupPools, bracketSlots, customTournamentName, matches, tournament } = req.body;
+  const { sportId, numGroups, groupPools, bracketSlots, customTournamentName } = req.body;
   if (!sportId) {
     return res.status(400).json({ error: 'Missing sportId' });
   }
@@ -178,28 +178,6 @@ app.post('/api/draw-state', (req, res) => {
   };
 
   tournamentState.drawStates[sportId] = record;
-
-  // If live matches/tournament were also provided, additively merge them while preserving existing scores
-  if (tournament) {
-    if (!tournamentState.tournaments) {
-      tournamentState.tournaments = [];
-    }
-    const existsIdx = tournamentState.tournaments.findIndex((t: Tournament) => t.id === tournament.id);
-    if (existsIdx >= 0) {
-      tournamentState.tournaments[existsIdx] = { ...tournamentState.tournaments[existsIdx], ...tournament, updatedAt: Date.now() };
-    } else {
-      tournamentState.tournaments.unshift({ ...tournament, updatedAt: Date.now() });
-    }
-    tournamentState.activeTournamentId = tournament.id;
-  }
-
-  if (Array.isArray(matches) && matches.length > 0) {
-    tournamentState = mergeTournamentStates(
-      tournamentState,
-      { matches: matches.map((m: Match) => ({ ...m, updatedAt: m.updatedAt || Date.now() })) },
-      { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
-    );
-  }
 
   saveStateAndBroadcast();
   res.json({
@@ -330,6 +308,7 @@ app.post('/api/register/clear', (_req, res) => {
 
 app.post('/api/tournament/create', (req, res) => {
   const { matches, tournament } = req.body;
+  const now = Date.now();
 
   // 1. Save or update the tournament in tournaments array without removing existing tournaments
   if (tournament) {
@@ -338,20 +317,48 @@ app.post('/api/tournament/create', (req, res) => {
     }
     const existsIdx = tournamentState.tournaments.findIndex((t: Tournament) => t.id === tournament.id);
     if (existsIdx >= 0) {
-      tournamentState.tournaments[existsIdx] = { ...tournamentState.tournaments[existsIdx], ...tournament, updatedAt: Date.now() };
+      tournamentState.tournaments[existsIdx] = { ...tournamentState.tournaments[existsIdx], ...tournament, updatedAt: now };
     } else {
-      tournamentState.tournaments.unshift({ ...tournament, updatedAt: Date.now() });
+      tournamentState.tournaments.unshift({ ...tournament, updatedAt: now });
     }
     tournamentState.activeTournamentId = tournament.id;
   }
 
-  // 2. Additively merge matches while preserving existing matches and any recorded scores
+  // 2. Keep all matches of OTHER tournaments intact; cleanly set/replace matches for THIS tournament only
   if (Array.isArray(matches) && matches.length > 0) {
-    tournamentState = mergeTournamentStates(
-      tournamentState,
-      { matches: matches.map((m: Match) => ({ ...m, updatedAt: m.updatedAt || Date.now() })) },
-      { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
-    );
+    const stampedMatches: Match[] = matches.map((m: Match) => ({
+      ...m,
+      sportId: m.sportId || tournament?.sportId,
+      tournamentId: m.tournamentId || tournament?.id,
+      updatedAt: m.updatedAt || now,
+    }));
+    const newMatchIdSet = new Set(stampedMatches.map((m) => m.id));
+
+    if (tournament?.id) {
+      const replacedIds = tournamentState.matches
+        .filter((m) => m.tournamentId === tournament.id && !newMatchIdSet.has(m.id))
+        .map((m) => m.id);
+      const otherTourMatches = tournamentState.matches.filter(
+        (m) => m.tournamentId !== tournament.id && !newMatchIdSet.has(m.id)
+      );
+      tournamentState.matches = [...stampedMatches, ...otherTourMatches];
+      tournamentState.deletedIds = {
+        ...tournamentState.deletedIds,
+        tournaments: (tournamentState.deletedIds?.tournaments || []).filter((id) => id !== tournament.id),
+        matches: Array.from(
+          new Set([
+            ...(tournamentState.deletedIds?.matches || []).filter((id) => !newMatchIdSet.has(id)),
+            ...replacedIds,
+          ])
+        ),
+      };
+    } else {
+      tournamentState = mergeTournamentStates(
+        tournamentState,
+        { matches: stampedMatches },
+        { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
+      );
+    }
   }
 
   tournamentState.explicitlyCleared = false;

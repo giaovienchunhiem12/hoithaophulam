@@ -173,8 +173,8 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
       });
     }
 
-    // 3. Also include any registered teams for this sport when in combined view so no participating team is ever missing
-    if ((result.length === 0 || viewMode === 'combined') && sportRegs.length > 0) {
+    // 3. Only fallback to registered teams when no tournament matches exist yet
+    if (!isTournamentCreated && result.length === 0 && sportRegs.length > 0) {
       sportRegs.forEach((r) => {
         const label = r.className.trim();
         if (label && !seen.has(label)) {
@@ -189,7 +189,7 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
     }
 
     return result;
-  }, [isTournamentCreated, scopedMatches, sportRegs, registrations, viewMode]);
+  }, [isTournamentCreated, scopedMatches, sportRegs, registrations]);
 
   // Always reset to 'auto' (current tournament's exact teams) when tournament or matches change
   useEffect(() => {
@@ -200,6 +200,10 @@ export const TournamentBracketTree: React.FC<TournamentBracketTreeProps> = ({
   // Determine target number of teams N to display in the single-branch left-to-right tree
   const targetTeamCount = useMemo(() => {
     if (selectedFormat === 'custom') return Math.max(2, Math.min(64, customTeamCount));
+
+    if (scopedMatches.length > 0 && extractedTeams.length >= 2) {
+      return extractedTeams.length;
+    }
 
     // Always prioritize the exact number of teams in the current tournament / registrations
     const effectiveTournamentCount = viewMode === 'combined' && tournamentTeamsCount && tournamentTeamsCount >= 2

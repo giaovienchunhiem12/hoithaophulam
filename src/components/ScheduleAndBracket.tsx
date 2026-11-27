@@ -67,8 +67,8 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
       ? matches
       : matches.filter(
           (m) =>
-            m.tournamentId === activeTournament.id ||
-            (!m.tournamentId && m.sportId === activeTournament.sportId)
+            m.sportId === activeTournament.sportId &&
+            (m.tournamentId === activeTournament.id || !m.tournamentId)
         );
 
   // Sơ đồ nhánh (Bracket) luôn hiển thị và in cho giải đấu vừa tạo hoặc đang chọn
@@ -76,8 +76,8 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
   const bracketMatches = bracketTournament
     ? matches.filter(
         (m) =>
-          m.tournamentId === bracketTournament.id ||
-          (!m.tournamentId && m.sportId === bracketTournament.sportId)
+          m.sportId === bracketTournament.sportId &&
+          (m.tournamentId === bracketTournament.id || !m.tournamentId)
       )
     : matches;
 
@@ -621,6 +621,7 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
             numGroupsDefault={bracketTournament?.numGroups || 1}
             tournamentName={bracketTournament?.name}
             activeTournamentId={bracketTournament?.id}
+            activeTournamentSportId={bracketTournament?.sportId}
             drawStates={drawStates}
             onApplyMatches={(newMatches, newTour) => {
               onApplyNewMatches(newMatches, newTour);
