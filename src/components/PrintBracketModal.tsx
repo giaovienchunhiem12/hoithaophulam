@@ -686,7 +686,7 @@ export const PrintBracketModal: React.FC<PrintBracketModalProps> = ({
   }, [scopedMatches, pageOrientation]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-2 sm:p-4 no-print-backdrop">
+    <div className="fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-2 sm:p-4 no-print-backdrop">
       <style>{`
         @media print {
           @page {

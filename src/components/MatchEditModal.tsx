@@ -80,7 +80,7 @@ export const MatchEditModal: React.FC<MatchEditModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[85] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white border-2 border-slate-200 rounded-3xl w-full max-w-lg p-6 space-y-5 shadow-2xl relative text-slate-900">
         
         {/* Royal Blue Floating Header Bar */}

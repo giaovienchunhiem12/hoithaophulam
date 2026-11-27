@@ -9,6 +9,7 @@ import {
   Crown, Shield, Grid
 } from 'lucide-react';
 import { InteractiveBracketDraw } from './InteractiveBracketDraw';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { 
   repairVietnameseText, 
   parseCsvLine, 
@@ -1734,16 +1735,12 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
                         {onDeleteTournament && (
                           <button
                             type="button"
-                            onClick={() => {
-                              if (window.confirm(`Bạn có chắc chắn muốn xóa giải đấu "${tour.name}" không? Các giải khác sẽ được giữ nguyên.`)) {
-                                onDeleteTournament(tour.id);
-                                showToast(`Đã xóa giải đấu "${tour.name}"`);
-                              }
-                            }}
-                            className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                            onClick={() => setDeletingTournamentId(tour.id)}
+                            className="px-3 py-2 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 rounded-xl text-xs font-black transition-colors flex items-center gap-1.5 cursor-pointer"
                             title="Xóa riêng giải đấu này (không ảnh hưởng các giải khác)"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Xóa giải</span>
                           </button>
                         )}
 
@@ -3132,6 +3129,23 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
 
           </div>
         )}
+
+        {/* Confirm Delete Tournament Modal */}
+        <ConfirmDeleteModal
+          isOpen={Boolean(deletingTournamentId)}
+          title="Xác nhận xóa giải đấu"
+          message={`Bạn có chắc chắn muốn xóa giải đấu "${tournaments.find((t) => t.id === deletingTournamentId)?.name || ''}" không?`}
+          details="Toàn bộ lịch thi đấu và kết quả của riêng giải đấu này sẽ bị xóa. Các giải đấu khác và danh sách đội đăng ký vẫn được giữ nguyên."
+          onCancel={() => setDeletingTournamentId(null)}
+          onConfirm={() => {
+            if (deletingTournamentId && onDeleteTournament) {
+              const target = tournaments.find((t) => t.id === deletingTournamentId);
+              onDeleteTournament(deletingTournamentId);
+              showToast(`Đã xóa giải đấu "${target?.name || ''}"`);
+            }
+            setDeletingTournamentId(null);
+          }}
+        />
 
       </div>
     </div>

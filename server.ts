@@ -338,10 +338,23 @@ app.post('/api/tournament/delete-tournament', (req, res) => {
     return res.status(400).json({ error: 'Missing tournamentId' });
   }
 
-  const removedMatchIds = tournamentState.matches.filter((m: Match) => m.tournamentId === tournamentId).map((m: Match) => m.id);
-  tournamentState.matches = tournamentState.matches.filter((m: Match) => m.tournamentId !== tournamentId);
+  const targetTour = (tournamentState.tournaments || []).find((t: Tournament) => t.id === tournamentId);
+  const remainingToursForSport = targetTour
+    ? (tournamentState.tournaments || []).filter((t: Tournament) => t.sportId === targetTour.sportId && t.id !== tournamentId)
+    : [];
+  const isLastTourForSport = Boolean(targetTour && remainingToursForSport.length === 0);
+
+  const removedMatchIds = tournamentState.matches
+    .filter((m: Match) => m.tournamentId === tournamentId || (isLastTourForSport && !m.tournamentId && m.sportId === targetTour?.sportId))
+    .map((m: Match) => m.id);
+  tournamentState.matches = tournamentState.matches.filter(
+    (m: Match) => !(m.tournamentId === tournamentId || (isLastTourForSport && !m.tournamentId && m.sportId === targetTour?.sportId))
+  );
   if (tournamentState.tournaments) {
     tournamentState.tournaments = tournamentState.tournaments.filter((t: Tournament) => t.id !== tournamentId);
+  }
+  if (isLastTourForSport && targetTour && tournamentState.drawStates && tournamentState.drawStates[targetTour.sportId]) {
+    delete tournamentState.drawStates[targetTour.sportId];
   }
   tournamentState.deletedIds = {
     ...tournamentState.deletedIds,

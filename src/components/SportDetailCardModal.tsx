@@ -4,10 +4,11 @@ import {
   Search, Shield, CheckCircle2, AlertCircle, RefreshCw, 
   FileText, ArrowLeft, Download, Upload, Eye, Layers, ChevronRight, Printer
 } from 'lucide-react';
-import { TournamentData, SportCategory, Match, Registration, SportId } from '../types/sports';
+import { TournamentData, SportCategory, Match, Registration, SportId, Tournament } from '../types/sports';
 import { getSportIcon } from '../utils/sportIcons';
 import { TournamentBracketTree } from './TournamentBracketTree';
 import { PrintBracketModal } from './PrintBracketModal';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface SportDetailCardModalProps {
   sport: SportCategory;
@@ -19,6 +20,8 @@ interface SportDetailCardModalProps {
   onAddNewMatch: (match: Match) => void;
   onUpdateMatch: (match: Match) => void;
   onDeleteMatch: (id: string) => void;
+  onDeleteTournament?: (tournamentId: string) => void;
+  onDeleteSport?: (sportId: SportId) => void;
 }
 
 export const SportDetailCardModal: React.FC<SportDetailCardModalProps> = ({
@@ -30,12 +33,15 @@ export const SportDetailCardModal: React.FC<SportDetailCardModalProps> = ({
   onDeleteRegistration,
   onAddNewMatch,
   onUpdateMatch,
-  onDeleteMatch
+  onDeleteMatch,
+  onDeleteTournament,
+  onDeleteSport
 }) => {
   const [activeTab, setActiveTab] = useState<'registrations' | 'schedule' | 'bracket' | 'results'>('registrations');
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>('all');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [editingMatch, setEditingMatch] = useState<Match | null>(null);
+  const [tourToDelete, setTourToDelete] = useState<Tournament | null>(null);
 
   // Filtered Data for this Sport
   const sportRegistrations = tournamentData.registrations.filter(
@@ -366,12 +372,25 @@ export const SportDetailCardModal: React.FC<SportDetailCardModalProps> = ({
                             </div>
                           </div>
 
-                          {champion && (
-                            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-100 border border-amber-300 rounded-full text-xs font-black text-amber-950">
-                              <span>🥇 Quán Quân:</span>
-                              <span className="text-blue-950 font-sans">{champion}</span>
-                            </div>
-                          )}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {champion && (
+                              <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-100 border border-amber-300 rounded-full text-xs font-black text-amber-950">
+                                <span>🥇 Quán Quân:</span>
+                                <span className="text-blue-950 font-sans">{champion}</span>
+                              </div>
+                            )}
+                            {onDeleteTournament && (
+                              <button
+                                type="button"
+                                onClick={() => setTourToDelete(tour)}
+                                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 rounded-xl text-xs font-black transition-colors flex items-center gap-1.5 cursor-pointer"
+                                title="Xóa giải đấu này"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Xóa giải</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {finals.length === 0 ? (
@@ -464,6 +483,21 @@ export const SportDetailCardModal: React.FC<SportDetailCardModalProps> = ({
           tournamentTeamsCount={activeSportTournament?.teamsCount}
         />
       )}
+
+      {/* Confirm Delete Tournament Modal */}
+      <ConfirmDeleteModal
+        isOpen={Boolean(tourToDelete)}
+        title="Xác nhận xóa giải đấu"
+        message={`Bạn có chắc chắn muốn xóa giải đấu "${tourToDelete?.name || ''}" không?`}
+        details="Toàn bộ lịch thi đấu và kết quả của riêng giải đấu này sẽ bị xóa. Các giải đấu khác và danh sách đội đăng ký vẫn được giữ nguyên."
+        onCancel={() => setTourToDelete(null)}
+        onConfirm={() => {
+          if (tourToDelete && onDeleteTournament) {
+            onDeleteTournament(tourToDelete.id);
+          }
+          setTourToDelete(null);
+        }}
+      />
     </div>
   );
 };

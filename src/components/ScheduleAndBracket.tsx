@@ -4,6 +4,7 @@ import { Calendar, MapPin, Clock, Trophy, Filter, Plus, Shuffle, Printer, Sparkl
 import { GroupAndDrawTool } from './GroupAndDrawTool';
 import { TournamentBracketTree } from './TournamentBracketTree';
 import { PrintBracketModal } from './PrintBracketModal';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { getTeamEmblem } from '../data/mockSportsData';
 
 interface ScheduleAndBracketProps {
@@ -45,6 +46,7 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [activeView, setActiveView] = useState<'list' | 'bracket' | 'draw'>('bracket');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
+  const [tourToDelete, setTourToDelete] = useState<Tournament | null>(null);
 
   // Always sync to the newly created tournament if current filter is invalid or 'TOUR-2026-DEFAULT'
   useEffect(() => {
@@ -185,7 +187,18 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {activeTournament && onDeleteTournament && (
+                <button
+                  type="button"
+                  onClick={() => setTourToDelete(activeTournament)}
+                  className="px-3 py-2 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Xóa giải đấu đang chọn"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa Giải Đang Chọn</span>
+                </button>
+              )}
               {setSelectedTournamentFilter && (
                 <button
                   type="button"
@@ -247,17 +260,15 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
                             ★ Đang chọn
                           </span>
                         )}
-                        {isAdmin && onDeleteTournament && (
+                        {onDeleteTournament && (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (window.confirm(`Bạn có chắc chắn muốn xóa riêng giải đấu "${tour.name}" không? Các giải khác sẽ được giữ nguyên.`)) {
-                                onDeleteTournament(tour.id);
-                              }
+                              setTourToDelete(tour);
                             }}
-                            className={`p-1 rounded-lg transition-colors cursor-pointer ${
-                              isSelected ? 'text-blue-300 hover:text-rose-400 hover:bg-white/10' : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                              isSelected ? 'text-rose-200 hover:text-rose-400 hover:bg-white/15' : 'text-rose-500 hover:text-rose-700 hover:bg-rose-50'
                             }`}
                             title="Xóa giải đấu này"
                           >
@@ -631,6 +642,21 @@ export const ScheduleAndBracket: React.FC<ScheduleAndBracketProps> = ({
           />
         )}
 
+
+        {/* Confirm Delete Tournament Modal */}
+        <ConfirmDeleteModal
+          isOpen={Boolean(tourToDelete)}
+          title="Xác nhận xóa giải đấu"
+          message={`Bạn có chắc chắn muốn xóa giải đấu "${tourToDelete?.name || ''}" không?`}
+          details="Toàn bộ lịch thi đấu và kết quả của riêng giải đấu này sẽ bị xóa. Các giải đấu khác và danh sách đội đăng ký vẫn được giữ nguyên."
+          onCancel={() => setTourToDelete(null)}
+          onConfirm={() => {
+            if (tourToDelete && onDeleteTournament) {
+              onDeleteTournament(tourToDelete.id);
+            }
+            setTourToDelete(null);
+          }}
+        />
 
       </div>
     </div>

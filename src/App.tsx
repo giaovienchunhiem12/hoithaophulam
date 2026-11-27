@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Navbar } from './components/Navbar';
 import { HeroBanner } from './components/HeroBanner';
-import { SportsGrid } from './components/SportsGrid';
+import { HomeCreatedTournaments } from './components/HomeCreatedTournaments';
 import { TournamentManager } from './components/TournamentManager';
 import { ScheduleAndBracket } from './components/ScheduleAndBracket';
 import { ResultsAndLeaderboard } from './components/ResultsAndLeaderboard';
@@ -368,14 +368,42 @@ export default function App() {
   };
 
   const handleDeleteTournament = async (tournamentId: string) => {
+    const deletedTour = (data.tournaments || []).find((t) => t.id === tournamentId);
     setData((prev) => {
+      const targetTour = (prev.tournaments || []).find((t) => t.id === tournamentId);
+      const remainingTournaments = (prev.tournaments || []).filter((t) => t.id !== tournamentId);
+      const isLastForSport = Boolean(
+        targetTour && !remainingTournaments.some((t) => t.sportId === targetTour.sportId)
+      );
+
       const removedMatchIds = prev.matches
-        .filter((m) => m.tournamentId === tournamentId)
+        .filter(
+          (m) =>
+            m.tournamentId === tournamentId ||
+            (isLastForSport && !m.tournamentId && m.sportId === targetTour?.sportId)
+        )
         .map((m) => m.id);
+
+      const nextDrawStates = { ...(prev.drawStates || {}) };
+      if (isLastForSport && targetTour && nextDrawStates[targetTour.sportId]) {
+        delete nextDrawStates[targetTour.sportId];
+      }
+
       return {
         ...prev,
-        tournaments: (prev.tournaments || []).filter((t) => t.id !== tournamentId),
-        matches: prev.matches.filter((m) => m.tournamentId !== tournamentId),
+        tournaments: remainingTournaments,
+        matches: prev.matches.filter(
+          (m) =>
+            !(
+              m.tournamentId === tournamentId ||
+              (isLastForSport && !m.tournamentId && m.sportId === targetTour?.sportId)
+            )
+        ),
+        drawStates: nextDrawStates,
+        activeTournamentId:
+          prev.activeTournamentId === tournamentId
+            ? remainingTournaments[0]?.id || 'all'
+            : prev.activeTournamentId,
         deletedIds: {
           ...(prev.deletedIds || {}),
           tournaments: Array.from(new Set([...(prev.deletedIds?.tournaments || []), tournamentId])),
@@ -388,6 +416,13 @@ export default function App() {
     if (selectedTournamentFilter === tournamentId) {
       setSelectedTournamentFilter('all');
     }
+
+    setAppToast({
+      message: deletedTour
+        ? `Đã xóa giải đấu "${deletedTour.name}"`
+        : 'Đã xóa giải đấu đã chọn',
+      type: 'success',
+    });
 
     try {
       await fetch('/api/tournament/delete-tournament', {
@@ -539,16 +574,6 @@ export default function App() {
     }));
   };
 
-  const handleSelectSportForRegister = (sportId: SportId) => {
-    setSelectedSportFilter(sportId);
-    setActiveTab('tournament');
-  };
-
-  const handleSelectSportForSchedule = (sportId: SportId) => {
-    setSelectedSportFilter(sportId);
-    setActiveTab('schedule');
-  };
-
   const handleGenerateAIForMatch = (match: Match) => {
     setPreselectedMatchForAI(match);
     setActiveTab('ai');
@@ -584,60 +609,17 @@ export default function App() {
               onRegisterClick={() => setActiveTab('tournament')}
               onScheduleClick={() => setActiveTab('schedule')}
             />
-            <SportsGrid
+            <HomeCreatedTournaments
+              tournaments={data.tournaments || []}
               sports={data.sports}
               matches={data.matches}
               registrations={data.registrations}
-              tournamentData={data}
+              searchTerm={searchTerm}
               isAdmin={isAdmin}
-              onSelectSportForRegister={handleSelectSportForRegister}
-              onSelectSportForSchedule={handleSelectSportForSchedule}
-              onUpdateRegistration={handleUpdateRegistration}
-              onDeleteRegistration={handleDeleteRegistration}
-              onAddNewMatch={(match) => {
-                setData((prev) => ({ ...prev, matches: [...prev.matches, match] }));
-                fetch('/api/match/add', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(match),
-                }).catch((e) => console.error(e));
-              }}
-              onUpdateMatch={(match) => {
-                setData((prev) => ({
-                  ...prev,
-                  matches: prev.matches.map((m) => (m.id === match.id ? match : m)),
-                }));
-                fetch('/api/match/update', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(match),
-                }).catch((e) => console.error(e));
-              }}
-              onDeleteMatch={(id) => {
-                setData((prev) => ({
-                  ...prev,
-                  matches: prev.matches.filter((m) => m.id !== id),
-                }));
-                fetch('/api/match/delete', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ id }),
-                }).catch((e) => console.error(e));
-              }}
-              onDeleteSport={(sportId) => {
-                fetch('/api/tournament/delete', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ sportId })
-                })
-                .then(res => res.json())
-                .then(() => {
-                  setData(prev => ({
-                    ...prev,
-                    matches: prev.matches.filter(m => m.sportId !== sportId)
-                  }));
-                });
-              }}
+              onCreateTournamentClick={() => setActiveTab('tournament')}
+              onDeleteTournament={handleDeleteTournament}
+              onOpenMatchEdit={(match) => setEditingMatch(match)}
+              onGenerateAICommentary={handleGenerateAIForMatch}
             />
           </>
         )}
@@ -703,6 +685,7 @@ export default function App() {
             isAdmin={isAdmin}
             onOpenMatchEdit={(match) => setEditingMatch(match)}
             onApplyNewMatches={handleApplyNewMatches}
+            onDeleteTournament={handleDeleteTournament}
           />
         )}
 

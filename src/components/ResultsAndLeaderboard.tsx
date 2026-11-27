@@ -6,8 +6,9 @@ import {
   Star, RefreshCw, Flame, Activity, Zap, Target, Users, Crown, 
   Grid, ArrowRight, CheckCircle2, ChevronRight, Edit3, Dices, RotateCcw,
   Check, Layers, Medal, Calendar, MapPin, Eye, Clock, CheckCircle, BarChart3,
-  ExternalLink, Play
+  ExternalLink, Play, Trash2
 } from 'lucide-react';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface ResultsAndLeaderboardProps {
   medalTallies: MedalTally[];
@@ -23,6 +24,7 @@ interface ResultsAndLeaderboardProps {
   isAdmin: boolean;
   onOpenMatchEdit: (match: Match) => void;
   onApplyNewMatches?: (newMatches: Match[], newTournament?: Tournament) => void;
+  onDeleteTournament?: (tournamentId: string) => void;
 }
 
 interface TeamStanding {
@@ -54,10 +56,12 @@ export const ResultsAndLeaderboard: React.FC<ResultsAndLeaderboardProps> = ({
   onGenerateAICommentary,
   isAdmin,
   onOpenMatchEdit,
-  onApplyNewMatches
+  onApplyNewMatches,
+  onDeleteTournament
 }) => {
   // Main View Tabs: 'tournament_cards' | 'sport_standings' | 'school_medals' | 'recent_matches' | 'athlete_stats'
   const [activeMainTab, setActiveMainTab] = useState<'tournament_cards' | 'sport_standings' | 'school_medals' | 'recent_matches' | 'athlete_stats'>('tournament_cards');
+  const [tourToDelete, setTourToDelete] = useState<Tournament | null>(null);
 
   // Athlete stats filters
   const [athleteSearch, setAthleteSearch] = useState<string>('');
@@ -815,7 +819,18 @@ export const ResultsAndLeaderboard: React.FC<ResultsAndLeaderboardProps> = ({
 
                         {/* Progress & Badge */}
                         <div className="flex flex-col sm:items-end gap-2 shrink-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {onDeleteTournament && (
+                              <button
+                                type="button"
+                                onClick={() => setTourToDelete(item.tournament)}
+                                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-400/50 text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer"
+                                title="Xóa giải đấu này"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Xóa giải</span>
+                              </button>
+                            )}
                             {item.isCompleted ? (
                               <span className="px-3 py-1.5 rounded-xl bg-emerald-500 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow">
                                 <CheckCircle2 className="w-4 h-4" />
@@ -1967,6 +1982,21 @@ export const ResultsAndLeaderboard: React.FC<ResultsAndLeaderboardProps> = ({
             )}
           </div>
         )}
+
+        {/* Confirm Delete Tournament Modal */}
+        <ConfirmDeleteModal
+          isOpen={Boolean(tourToDelete)}
+          title="Xác nhận xóa giải đấu"
+          message={`Bạn có chắc chắn muốn xóa giải đấu "${tourToDelete?.name || ''}" không?`}
+          details="Toàn bộ lịch thi đấu và kết quả của riêng giải đấu này sẽ bị xóa. Các giải đấu khác và danh sách đội đăng ký vẫn được giữ nguyên."
+          onCancel={() => setTourToDelete(null)}
+          onConfirm={() => {
+            if (tourToDelete && onDeleteTournament) {
+              onDeleteTournament(tourToDelete.id);
+            }
+            setTourToDelete(null);
+          }}
+        />
 
       </div>
     </div>
