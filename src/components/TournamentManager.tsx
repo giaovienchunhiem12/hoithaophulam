@@ -34,7 +34,7 @@ interface TournamentManagerProps {
   onDeleteTournament?: (tourId: string) => void;
   onNewRegistration: (newReg: Registration) => void;
   onUpdateRegistration?: (updatedReg: Registration) => void;
-  onBulkRegistration: (newRegs: Registration[]) => void;
+  onBulkRegistration: (newRegs: Registration[], replaceSportId?: SportId) => void;
   onDeleteRegistration?: (id: string) => void;
   onClearAllRegistrations?: () => void;
   onCreateTournament?: (generatedMatches: Match[], newTournament?: Tournament) => void;
@@ -118,6 +118,8 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
     setSubCategory(sp.subCategories[0] || 'Chính thức');
     setVenue(sp.venue);
     setTournamentNotes(`Giải đấu riêng biệt số ${tourIndex} môn ${sp.name}. Được lưu độc lập và không nhập chung vào giải khác.`);
+    setManualGroupMap({});
+    setTournamentSuccessMsg(null);
     setActiveSubTab('create_wizard');
     showToast(`Đã làm mới biểu mẫu để khởi tạo Giải đấu riêng biệt số ${tourIndex}!`);
   };
@@ -137,6 +139,7 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
 
   const handleSportChange = (sId: SportId) => {
     setSelectedSportId(sId);
+    setManualSportId(sId);
     const sp = sports.find((s) => s.id === sId);
     if (sp) {
       setVenue(sp.venue);
@@ -275,9 +278,7 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
       const isTwoOrThreeCols = testCols.length <= 3 && testCols.length >= 1;
       const shouldUseIndividualFormat =
         isIndivSport || hasIndivHeader || (isTwoOrThreeCols && !firstLineLower.includes('gvcn'));
-      const usedDisplayNames = new Set<string>(
-        registrations.filter((r) => r.sportId === selectedSportId).map((r) => r.className.trim())
-      );
+      const usedDisplayNames = new Set<string>();
 
       for (let i = startIndex; i < lines.length; i++) {
         const line = lines[i];
@@ -396,11 +397,12 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
       }
 
       if (newTeams.length > 0) {
-        onBulkRegistration(newTeams);
+        onBulkRegistration(newTeams, selectedSportId);
+        setFilterSport(selectedSportId);
         const sportLabel = shouldUseIndividualFormat ? 'VĐV cá nhân' : 'đội thi đấu';
-        setImportFeedback(`Đã nhập thành công ${newTeams.length} ${sportLabel} vào giải đấu với font chữ tiếng Việt chuẩn!`);
+        setImportFeedback(`Đã cập nhật danh sách mới gồm ${newTeams.length} ${sportLabel} cho môn ${currentSport.name} (đã thay thế hoàn toàn danh sách cũ)!`);
         setPastedData('');
-        showToast(`Đã thêm ${newTeams.length} ${sportLabel} mới từ file mẫu chuẩn font!`);
+        showToast(`Đã cập nhật danh sách mới: ${newTeams.length} ${sportLabel} (không giữ danh sách cũ)!`);
         setActiveSubTab('roster_list');
       } else {
         showToast('⚠️ Không tìm thấy dữ liệu hợp lệ trong nội dung đã nhập.');
@@ -535,16 +537,16 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
     setIsCreatingTournament(true);
 
     setTimeout(() => {
-      // Pick team names from registrations for the selected sport (fallback to all registrations if none specific)
+      // Pick team names strictly from registrations for the selected sport (never pull teams from other sports)
       const sportSpecificRegs = registrations.filter((r) => r.sportId === selectedSportId);
-      const sourceRegs = sportSpecificRegs.length >= 2 ? sportSpecificRegs : registrations;
+      const sourceRegs = sportSpecificRegs;
       const currentTeamNames = sourceRegs.map((r) => r.className);
       const uniqueTeams = Array.from(new Set(currentTeamNames));
 
       if (uniqueTeams.length < 2) {
         setIsCreatingTournament(false);
-        showToast('⚠️ Bạn chưa tạo đủ đội! Vui lòng bấm "Thêm Đội" để tạo ít nhất 2 đội thi đấu.');
-        setActiveSubTab('add_manual');
+        showToast(`⚠️ Môn ${currentSport.name} cần ít nhất 2 đội/VĐV! Vui lòng nhập danh sách mới hoặc thêm đội thủ công.`);
+        setActiveSubTab('import_file');
         return;
       }
       const generatedMatches: Match[] = [];
@@ -2108,40 +2110,43 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
               </div>
 
               {/* Manual Group Assignment Table (When manual_assign is active and numGroups > 1) */}
-              {numGroups > 1 && groupAssignMode === 'manual_assign' && (
-                <div className="bg-slate-50 p-5 rounded-2xl border-2 border-slate-200 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-blue-950">
-                      Phân Bổ Thủ Công Từng Đội Vào {numGroups} Bảng Đấu ({activeGroupNames.join(', ')})
-                    </h4>
-                    <span className="text-xs font-bold text-slate-500">
-                      {registrations.length} đội tham gia
-                    </span>
-                  </div>
+              {numGroups > 1 && groupAssignMode === 'manual_assign' && (() => {
+                const sportRegs = registrations.filter((r) => r.sportId === selectedSportId);
+                return (
+                  <div className="bg-slate-50 p-5 rounded-2xl border-2 border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-black uppercase tracking-wider text-blue-950">
+                        Phân Bổ Thủ Công Từng Đội Vào {numGroups} Bảng Đấu ({activeGroupNames.join(', ')})
+                      </h4>
+                      <span className="text-xs font-bold text-slate-500">
+                        {sportRegs.length} đội tham gia
+                      </span>
+                    </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 max-h-72 overflow-y-auto pr-1">
-                    {registrations.map((team) => (
-                      <div key={team.id} className="bg-white p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2 shadow-sm">
-                        <span className="text-xs font-black text-blue-950 truncate">{team.className}</span>
-                        <select
-                          value={manualGroupMap[team.className] || activeGroupNames[0]}
-                          onChange={(e) => {
-                            setManualGroupMap({
-                              ...manualGroupMap,
-                              [team.className]: e.target.value
-                            });
-                          }}
-                          className="bg-slate-50 border border-slate-300 text-xs font-bold rounded-lg px-2 py-1 text-slate-900 focus:border-blue-800 outline-none"
-                        >
-                          {activeGroupNames.map((g) => (
-                            <option key={g} value={g}>{g}</option>
-                          ))}
-                        </select>
-                      </div>
-                    ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 max-h-72 overflow-y-auto pr-1">
+                      {sportRegs.map((team) => (
+                        <div key={team.id} className="bg-white p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2 shadow-sm">
+                          <span className="text-xs font-black text-blue-950 truncate">{team.className}</span>
+                          <select
+                            value={manualGroupMap[team.className] || activeGroupNames[0]}
+                            onChange={(e) => {
+                              setManualGroupMap({
+                                ...manualGroupMap,
+                                [team.className]: e.target.value
+                              });
+                            }}
+                            className="bg-slate-50 border border-slate-300 text-xs font-bold rounded-lg px-2 py-1 text-slate-900 focus:border-blue-800 outline-none"
+                          >
+                            {activeGroupNames.map((g) => (
+                              <option key={g} value={g}>{g}</option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
             </div>
 
@@ -2150,10 +2155,10 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-xl bg-blue-900 text-white flex items-center justify-center font-black text-sm shadow">
-                    {registrations.length}
+                    {registrations.filter((r) => r.sportId === selectedSportId).length}
                   </span>
                   <h4 className="text-base font-black text-blue-950 font-sans font-bold">
-                    Sẵn Sàng Tạo Lịch Đấu & Sơ Đồ Nhánh Đấu
+                    Sẵn Sàng Tạo Lịch Đấu & Sơ Đồ Nhánh Đấu ({currentSport.name})
                   </h4>
                 </div>
                 <p className="text-xs text-slate-600 max-w-xl">
@@ -2261,7 +2266,19 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedSportId}
+                  onChange={(e) => handleSportChange(e.target.value as SportId)}
+                  className="bg-slate-50 border-2 border-blue-200 rounded-xl px-3 py-2.5 text-xs font-black text-blue-950 focus:border-blue-800 outline-none cursor-pointer"
+                  title="Chọn bộ môn / giải đấu cần cập nhật lại danh sách mới"
+                >
+                  {sports.map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      Môn: {sp.name}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={() => handleDownloadSampleFile()}
@@ -2469,6 +2486,19 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
               </div>
             </div>
 
+            {/* NOTICE BANNER: REPLACE OLD LIST WITH NEW LIST */}
+            <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex items-start gap-3">
+              <span className="text-xl shrink-0">🔄</span>
+              <div className="space-y-1 text-xs">
+                <div className="font-black text-emerald-950">
+                  Cơ chế cập nhật danh sách mới cho giải đấu ({currentSport.name}):
+                </div>
+                <p className="text-emerald-900 leading-relaxed font-medium">
+                  Khi tải file hoặc dán danh sách thi đấu mới, hệ thống sẽ <strong>cập nhật lại thành danh sách mới hoàn toàn</strong> cho môn <strong>{currentSport.name}</strong> và xóa danh sách cũ trước đó (không cộng dồn thêm vào danh sách cũ).
+                </p>
+              </div>
+            </div>
+
             {/* NOTICE BANNER FOR INDIVIDUAL SPORTS */}
             <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-200 flex items-start gap-3">
               <span className="text-xl shrink-0">💡</span>
@@ -2632,6 +2662,17 @@ export const TournamentManager: React.FC<TournamentManagerProps> = ({
 
               {/* Filters & Actions */}
               <div className="flex flex-wrap items-center gap-2.5">
+                <select
+                  value={filterSport}
+                  onChange={(e) => setFilterSport(e.target.value)}
+                  className="bg-slate-50 border-2 border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:border-blue-800 outline-none"
+                >
+                  <option value="all">Tất cả Bộ Môn</option>
+                  {sports.map((sp) => (
+                    <option key={sp.id} value={sp.id}>{sp.name}</option>
+                  ))}
+                </select>
+
                 <select
                   value={filterGrade}
                   onChange={(e) => setFilterGrade(e.target.value)}

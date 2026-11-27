@@ -69,7 +69,12 @@ export default function App() {
     );
     const recoveredRegs: Registration[] = [];
 
-    if (Array.isArray(serverData.matches)) {
+    if (
+      existingRegs.length === 0 &&
+      (serverData.deletedIds?.registrations?.length || 0) === 0 &&
+      !serverData.explicitlyCleared &&
+      Array.isArray(serverData.matches)
+    ) {
       serverData.matches.forEach((m: Match, idx: number) => {
         [m.teamA, m.teamB].forEach((tName, sideIdx) => {
           if (!tName || isSystemPlaceholderTeam(tName, existingRegs)) return;
@@ -256,10 +261,39 @@ export default function App() {
     }
   };
 
-  const handleBulkRegistration = async (newRegs: Registration[]) => {
+  const handleBulkRegistration = async (newRegs: Registration[], replaceSportId?: SportId) => {
     const now = Date.now();
     const stampedRegs = newRegs.map((r, i) => ({ ...r, updatedAt: now + i }));
+    const targetSportId = replaceSportId || stampedRegs[0]?.sportId;
+
     setData((prev) => {
+      if (targetSportId) {
+        const replacedIds = prev.registrations
+          .filter((r) => r.sportId === targetSportId)
+          .map((r) => r.id);
+        const newIdSet = new Set(stampedRegs.map((r) => r.id));
+        const otherSportRegs = prev.registrations.filter((r) => r.sportId !== targetSportId);
+        const nextDrawStates = { ...(prev.drawStates || {}) };
+        if (nextDrawStates[targetSportId]) {
+          delete nextDrawStates[targetSportId];
+        }
+        return {
+          ...prev,
+          registrations: [...stampedRegs, ...otherSportRegs],
+          drawStates: nextDrawStates,
+          deletedIds: {
+            ...(prev.deletedIds || {}),
+            registrations: Array.from(
+              new Set([
+                ...(prev.deletedIds?.registrations || []).filter((id) => !newIdSet.has(id)),
+                ...replacedIds.filter((id) => !newIdSet.has(id)),
+              ])
+            ),
+          },
+          updatedAt: now,
+        };
+      }
+
       const existingIds = new Set(prev.registrations.map((r) => r.id));
       const onlyNew = stampedRegs.filter((r) => !existingIds.has(r.id));
       return {
@@ -272,7 +306,7 @@ export default function App() {
       await fetch('/api/register/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ registrations: stampedRegs })
+        body: JSON.stringify({ registrations: stampedRegs, replaceSportId: targetSportId })
       });
     } catch (e) {
       console.error(e);
@@ -304,6 +338,7 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       registrations: [],
+      drawStates: {},
       deletedIds: {
         ...(prev.deletedIds || {}),
         registrations: Array.from(

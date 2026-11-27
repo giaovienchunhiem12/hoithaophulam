@@ -82,6 +82,16 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
     return Array.from(new Set(sportRegs));
   }, [registrations, sportId]);
 
+  const candidateTeamsSignature = useMemo(() => candidateTeams.join('||'), [candidateTeams]);
+  const candidateTeamSet = useMemo(() => new Set(candidateTeams), [candidateTeams]);
+
+  const remoteMatchesCurrentTeams = (remote?: DrawStateRecord): boolean => {
+    if (!remote || !remote.groupPools) return false;
+    const poolTeams = Object.values(remote.groupPools).flat();
+    if (poolTeams.length !== candidateTeams.length) return false;
+    return poolTeams.every((t) => candidateTeamSet.has(t));
+  };
+
   // ==============================================================
   // GROUP TEAM POOLS: Each group has its OWN dedicated list of teams!
   // E.g. Bảng A has teams, Bảng B has teams.
@@ -116,26 +126,29 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
   };
 
   const [groupPools, setGroupPools] = useState<Record<string, string[]>>(() => {
-    if (savedForSport?.groupPools && Object.keys(savedForSport.groupPools).length > 0) {
+    if (
+      savedForSport?.groupPools &&
+      Object.keys(savedForSport.groupPools).length > 0 &&
+      remoteMatchesCurrentTeams(savedForSport)
+    ) {
       return savedForSport.groupPools;
     }
     return initializeGroupPools();
   });
 
-  // When sportId, numGroups or candidateTeams changes, refresh group pools unless saved draw state matches
+  // When sportId, numGroups or candidateTeams list changes, refresh group pools unless saved draw state matches current teams
   useEffect(() => {
     const remote = drawStates?.[sportId];
     if (
       remote &&
       remote.numGroups === numGroups &&
-      remote.groupPools &&
-      Object.values(remote.groupPools).flat().length === candidateTeams.length
+      remoteMatchesCurrentTeams(remote)
     ) {
       setGroupPools(remote.groupPools);
       return;
     }
     setGroupPools(initializeGroupPools());
-  }, [sportId, numGroups, candidateTeams.length]);
+  }, [sportId, numGroups, candidateTeamsSignature]);
 
   // Calculate dynamic slots per group based on team count in that group
   const getSlotsCountForGroup = (gName: string): number => {
@@ -180,42 +193,59 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
   };
 
   const [bracketSlots, setBracketSlots] = useState<BracketSlot[]>(() => {
-    if (savedForSport?.bracketSlots && savedForSport.bracketSlots.length > 0) {
+    if (
+      savedForSport?.bracketSlots &&
+      savedForSport.bracketSlots.length > 0 &&
+      remoteMatchesCurrentTeams(savedForSport)
+    ) {
       return savedForSport.bracketSlots as BracketSlot[];
     }
     return initializeSlots();
   });
 
-  // When sportId, numGroups or candidateTeams changes, re-initialize slots unless saved draw state matches
+  const prevSignatureRef = useRef<string>(candidateTeamsSignature);
+
+  // When sportId, numGroups or candidateTeams list changes, re-initialize slots unless saved draw state matches current teams
   useEffect(() => {
+    const signatureChanged = prevSignatureRef.current !== candidateTeamsSignature;
+    prevSignatureRef.current = candidateTeamsSignature;
+
     const remote = drawStates?.[sportId];
     if (
       remote &&
       remote.numGroups === numGroups &&
       Array.isArray(remote.bracketSlots) &&
-      remote.bracketSlots.length === candidateTeams.length
+      remote.bracketSlots.length === candidateTeams.length &&
+      remoteMatchesCurrentTeams(remote)
     ) {
       setBracketSlots(remote.bracketSlots as BracketSlot[]);
       return;
     }
     setBracketSlots((prev) => {
       const fresh = initializeSlots();
-      if (prev.length === fresh.length && prev.some((s) => s.assignedTeam)) {
+      if (
+        !signatureChanged &&
+        prev.length === fresh.length &&
+        prev.some((s) => s.assignedTeam && candidateTeamSet.has(s.assignedTeam))
+      ) {
         return fresh.map((f, idx) =>
-          prev[idx] && prev[idx].slotId === f.slotId
+          prev[idx] &&
+          prev[idx].slotId === f.slotId &&
+          (!prev[idx].assignedTeam || candidateTeamSet.has(prev[idx].assignedTeam!))
             ? { ...f, assignedTeam: prev[idx].assignedTeam }
             : f
         );
       }
       return fresh;
     });
-  }, [sportId, numGroups, candidateTeams.length, groupPools]);
+  }, [sportId, numGroups, candidateTeamsSignature, groupPools]);
 
   // Receive live real-time draw updates from other devices
   useEffect(() => {
     const remote = drawStates?.[sportId];
     if (!remote || !remote.updatedAt) return;
     if (remote.updatedAt <= lastSyncedDrawTimestampRef.current) return;
+    if (!remoteMatchesCurrentTeams(remote)) return;
 
     lastSyncedDrawTimestampRef.current = remote.updatedAt;
     if (remote.numGroups && remote.numGroups !== numGroups) {
@@ -235,7 +265,7 @@ export const InteractiveBracketDraw: React.FC<InteractiveBracketDrawProps> = ({
     if (remote.customTournamentName) {
       setCustomTournamentName(remote.customTournamentName);
     }
-  }, [drawStates, sportId, numGroups]);
+  }, [drawStates, sportId, numGroups, candidateTeamsSignature]);
 
   // Shuffle pools between groups
   const handleShuffleGroupPools = () => {

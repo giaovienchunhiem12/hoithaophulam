@@ -231,19 +231,42 @@ app.post('/api/register', (req, res) => {
 
 app.post('/api/register/bulk', (req, res) => {
   const newRegsPayload: any[] = req.body.registrations || [];
+  const replaceSportId: string | undefined = req.body.replaceSportId;
+  const now = Date.now();
   const createdRegs: Registration[] = newRegsPayload.map((item, idx) => ({
     ...item,
-    id: item.id || `REG-${(Date.now() + idx).toString().slice(-5)}`,
+    id: item.id || `REG-${(now + idx).toString().slice(-6)}-${idx}`,
     status: 'Approved',
     registeredAt: item.registeredAt || new Date().toISOString().split('T')[0],
-    updatedAt: Date.now(),
+    updatedAt: now + idx,
   }));
 
-  tournamentState = mergeTournamentStates(
-    tournamentState,
-    { registrations: createdRegs },
-    { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
-  );
+  if (replaceSportId) {
+    const replacedIds = tournamentState.registrations
+      .filter((r) => r.sportId === replaceSportId)
+      .map((r) => r.id);
+    const createdIdSet = new Set(createdRegs.map((r) => r.id));
+    const otherSportRegs = tournamentState.registrations.filter((r) => r.sportId !== replaceSportId);
+    tournamentState.registrations = [...createdRegs, ...otherSportRegs];
+    tournamentState.deletedIds = {
+      ...tournamentState.deletedIds,
+      registrations: Array.from(
+        new Set([
+          ...(tournamentState.deletedIds?.registrations || []).filter((id) => !createdIdSet.has(id)),
+          ...replacedIds.filter((id) => !createdIdSet.has(id)),
+        ])
+      ),
+    };
+    if (tournamentState.drawStates && tournamentState.drawStates[replaceSportId]) {
+      delete tournamentState.drawStates[replaceSportId];
+    }
+  } else {
+    tournamentState = mergeTournamentStates(
+      tournamentState,
+      { registrations: createdRegs },
+      { allowNewerUpdates: true, baseSports: initialTournamentData.sports }
+    );
+  }
   tournamentState.explicitlyCleared = false;
   saveStateAndBroadcast();
   res.json({ success: true, count: createdRegs.length, registrations: createdRegs, updatedAt: tournamentState.updatedAt });
@@ -280,14 +303,26 @@ app.post('/api/register/update', (req, res) => {
 });
 
 app.post('/api/register/reset', (_req, res) => {
+  const removedIds = tournamentState.registrations.map((r) => r.id);
   tournamentState.registrations = [];
+  tournamentState.drawStates = {};
+  tournamentState.deletedIds = {
+    ...tournamentState.deletedIds,
+    registrations: Array.from(new Set([...(tournamentState.deletedIds?.registrations || []), ...removedIds])),
+  };
   tournamentState.explicitlyCleared = true;
   saveStateAndBroadcast();
   res.json({ success: true, count: 0, registrations: [], updatedAt: tournamentState.updatedAt });
 });
 
 app.post('/api/register/clear', (_req, res) => {
+  const removedIds = tournamentState.registrations.map((r) => r.id);
   tournamentState.registrations = [];
+  tournamentState.drawStates = {};
+  tournamentState.deletedIds = {
+    ...tournamentState.deletedIds,
+    registrations: Array.from(new Set([...(tournamentState.deletedIds?.registrations || []), ...removedIds])),
+  };
   tournamentState.explicitlyCleared = true;
   saveStateAndBroadcast();
   res.json({ success: true, count: 0, registrations: [], updatedAt: tournamentState.updatedAt });
